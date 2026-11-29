@@ -21,6 +21,7 @@ import {
   RoomSettings,
   ServerToClientEvent,
   TrueRoleId,
+  VoteSummaryItem,
   VoteTallyItem,
 } from './src/shared/feignTypes';
 import {
@@ -62,6 +63,8 @@ interface ServerPlayer {
   nightLogs: Array<{ day: number; text: string }>;
   voteTargetId: string | 'SKIP' | null;
   readyToSkip: boolean;
+  voiceJoined: boolean;
+  voiceMuted: boolean;
 }
 
 interface Room {
@@ -74,12 +77,14 @@ interface Room {
   messages: ChatMessage[];
   morningEvents: string[];
   voteResults: VoteTallyItem[];
+  voteSummary: VoteSummaryItem[];
   exiledPlayerId: string | null;
   winnerFaction: Faction | 'JESTER' | null;
   winnerMessage: string | null;
   gameOverReveal: GameOverRevealItem[] | null;
   aiError: string | null;
   timer: NodeJS.Timeout | null;
+  earlyTimer: NodeJS.Timeout | null;
   botChatTimer: NodeJS.Timeout | null;
 }
 
@@ -114,10 +119,11 @@ function defaultSettings(): RoomSettings {
     nightSeconds: 30,
     discussionSeconds: 90,
     votingSeconds: 30,
+    anonymousVoting: false,
   };
 }
 
-function toPublicPlayer(p: ServerPlayer): PublicPlayer {
+function toPublicPlayer(p: ServerPlayer, room: Room): PublicPlayer {
   return {
     id: p.id,
     name: p.name,
@@ -131,8 +137,10 @@ function toPublicPlayer(p: ServerPlayer): PublicPlayer {
     deathReason: p.deathReason,
     revealedRoleOnDeath: p.revealedRoleOnDeath,
     hasActedNight: p.nightTargetId !== null,
-    hasVotedDay: p.voteTargetId !== null,
+    hasVotedDay: room.settings.anonymousVoting ? undefined : p.voteTargetId !== null,
     readyToSkip: p.readyToSkip,
+    voiceJoined: p.voiceJoined,
+    voiceMuted: p.voiceMuted,
   };
 }
 
@@ -152,6 +160,7 @@ function buildPrivateState(room: Room, player: ServerPlayer): PrivatePlayerState
     trueRole: room.phase === 'GAME_OVER' ? player.trueRole : player.apparentRole,
     impostorTeammates,
     nightTargetId: player.nightTargetId,
+    myVoteTargetId: player.voteTargetId,
     nightLogs: player.nightLogs,
   };
 }
@@ -163,10 +172,11 @@ function broadcastRoom(room: Room) {
     day: room.day,
     phaseEndsAt: room.phaseEndsAt,
     settings: room.settings,
-    players: room.players.map(toPublicPlayer),
+    players: room.players.map((p) => toPublicPlayer(p, room)),
     messages: room.messages,
     morningEvents: room.morningEvents,
     voteResults: room.voteResults,
+    voteSummary: room.voteSummary,
     exiledPlayerId: room.exiledPlayerId,
     winnerFaction: room.winnerFaction,
     winnerMessage: room.winnerMessage,
@@ -198,6 +208,10 @@ function clearRoomTimers(room: Room) {
   if (room.timer) {
     clearTimeout(room.timer);
     room.timer = null;
+  }
+  if (room.earlyTimer) {
+    clearTimeout(room.earlyTimer);
+    room.earlyTimer = null;
   }
   if (room.botChatTimer) {
     clearTimeout(room.botChatTimer);
@@ -628,9 +642,11 @@ function enterPhase(room: Room, phase: GamePhase) {
   room.phase = phase;
 
   if (phase === 'ROLE_REVEAL') {
-    room.phaseEndsAt = Date.now() + 6000;
+    for (const p of room.players) {
+      p.readyToSkip = false;
+    }
+    room.phaseEndsAt = 0;
     broadcastRoom(room);
-    room.timer = setTimeout(() => enterPhase(room, 'NIGHT_PHASE'), 6000);
     return;
   }
 
@@ -639,11 +655,14 @@ function enterPhase(room: Room, phase: GamePhase) {
       p.nightTargetId = null;
       p.readyToSkip = false;
     }
-    const ms = room.settings.nightSeconds * 1000;
-    room.phaseEndsAt = Date.now() + ms;
+    const ms = room.settings.nightSeconds > 0 ? room.settings.nightSeconds * 1000 : 0;
+    room.phaseEndsAt = ms > 0 ? Date.now() + ms : 0;
     broadcastRoom(room);
     runBotNightActions(room);
-    room.timer = setTimeout(() => resolveNight(room), ms);
+    maybeAdvanceNightEarly(room);
+    if (ms > 0) {
+      room.timer = setTimeout(() => resolveNight(room), ms);
+    }
     return;
   }
 
@@ -658,8 +677,8 @@ function enterPhase(room: Room, phase: GamePhase) {
     for (const p of room.players) {
       p.readyToSkip = false;
     }
-    const ms = room.settings.discussionSeconds * 1000;
-    room.phaseEndsAt = Date.now() + ms;
+    const ms = room.settings.discussionSeconds > 0 ? room.settings.discussionSeconds * 1000 : 0;
+    room.phaseEndsAt = ms > 0 ? Date.now() + ms : 0;
     room.messages.push({
       id: randomId('sys'),
       day: room.day,
@@ -676,7 +695,9 @@ function enterPhase(room: Room, phase: GamePhase) {
       runBotDiscussionBurst(room);
     }, 1200);
 
-    room.timer = setTimeout(() => enterPhase(room, 'DAY_VOTING'), ms);
+    if (ms > 0) {
+      room.timer = setTimeout(() => enterPhase(room, 'DAY_VOTING'), ms);
+    }
     return;
   }
 
@@ -684,11 +705,13 @@ function enterPhase(room: Room, phase: GamePhase) {
     for (const p of room.players) {
       p.voteTargetId = null;
     }
-    const ms = room.settings.votingSeconds * 1000;
-    room.phaseEndsAt = Date.now() + ms;
+    const ms = room.settings.votingSeconds > 0 ? room.settings.votingSeconds * 1000 : 0;
+    room.phaseEndsAt = ms > 0 ? Date.now() + ms : 0;
     broadcastRoom(room);
     runBotVotes(room);
-    room.timer = setTimeout(() => resolveDayVoting(room), ms);
+    if (ms > 0) {
+      room.timer = setTimeout(() => resolveDayVoting(room), ms);
+    }
     return;
   }
 
@@ -711,18 +734,45 @@ function maybeAdvanceNightEarly(room: Room) {
   const actingAlive = room.players.filter(
     (p) => p.alive && FEIGN_ROLES[p.apparentRole].canActAtNight
   );
-  if (actingAlive.every((p) => p.nightTargetId !== null)) {
-    clearRoomTimers(room);
-    room.timer = setTimeout(() => resolveNight(room), 900);
+  const ready = actingAlive.every((p) => p.nightTargetId !== null);
+  if (ready) {
+    if (!room.earlyTimer) {
+      const delay = actingAlive.length === 0 ? 1500 : 900;
+      room.earlyTimer = setTimeout(() => {
+        room.earlyTimer = null;
+        if (room.phase !== 'NIGHT_PHASE') return;
+        const stillActing = room.players.filter(
+          (p) => p.alive && FEIGN_ROLES[p.apparentRole].canActAtNight
+        );
+        if (stillActing.every((p) => p.nightTargetId !== null)) {
+          resolveNight(room);
+        }
+      }, delay);
+    }
+  } else if (room.earlyTimer) {
+    clearTimeout(room.earlyTimer);
+    room.earlyTimer = null;
   }
 }
 
 function maybeAdvanceVotingEarly(room: Room) {
   if (room.phase !== 'DAY_VOTING') return;
   const alive = room.players.filter((p) => p.alive);
-  if (alive.every((p) => p.voteTargetId !== null)) {
-    clearRoomTimers(room);
-    room.timer = setTimeout(() => resolveDayVoting(room), 800);
+  const ready = alive.every((p) => p.voteTargetId !== null);
+  if (ready) {
+    if (!room.earlyTimer) {
+      room.earlyTimer = setTimeout(() => {
+        room.earlyTimer = null;
+        if (room.phase !== 'DAY_VOTING') return;
+        const stillAlive = room.players.filter((p) => p.alive);
+        if (stillAlive.every((p) => p.voteTargetId !== null)) {
+          resolveDayVoting(room);
+        }
+      }, 800);
+    }
+  } else if (room.earlyTimer) {
+    clearTimeout(room.earlyTimer);
+    room.earlyTimer = null;
   }
 }
 
@@ -1032,7 +1082,19 @@ function resolveDayVoting(room: Room) {
     }
   }
 
-  room.voteResults = records;
+  const summary: VoteSummaryItem[] = Array.from(tally.entries())
+    .map(([targetId, count]) => ({
+      targetId,
+      targetName:
+        targetId === 'SKIP'
+          ? 'スキップ'
+          : room.players.find((p) => p.id === targetId)?.name ?? '不明',
+      count,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  room.voteSummary = summary;
+  room.voteResults = room.settings.anonymousVoting ? [] : records;
   room.exiledPlayerId = exiled ? exiled.id : null;
   enterPhase(room, 'VOTE_RESULT');
 }
@@ -1072,6 +1134,8 @@ wss.on('connection', (ws) => {
         nightLogs: [],
         voteTargetId: null,
         readyToSkip: false,
+        voiceJoined: false,
+        voiceMuted: false,
       };
       const room: Room = {
         code,
@@ -1083,12 +1147,14 @@ wss.on('connection', (ws) => {
         messages: [],
         morningEvents: [],
         voteResults: [],
+        voteSummary: [],
         exiledPlayerId: null,
         winnerFaction: null,
         winnerMessage: null,
         gameOverReveal: null,
         aiError: null,
         timer: null,
+        earlyTimer: null,
         botChatTimer: null,
       };
       rooms.set(code, room);
@@ -1135,6 +1201,8 @@ wss.on('connection', (ws) => {
         nightLogs: [],
         voteTargetId: null,
         readyToSkip: false,
+        voiceJoined: false,
+        voiceMuted: false,
       };
       room.players.push(player);
       socketSession.set(ws, { roomCode: code, playerId });
@@ -1210,6 +1278,8 @@ wss.on('connection', (ws) => {
           nightLogs: [],
           voteTargetId: null,
           readyToSkip: false,
+          voiceJoined: false,
+          voiceMuted: false,
         };
         room.players.push(bot);
         broadcastRoom(room);
@@ -1239,6 +1309,7 @@ wss.on('connection', (ws) => {
         room.messages = [];
         room.morningEvents = [];
         room.voteResults = [];
+        room.voteSummary = [];
         room.exiledPlayerId = null;
         room.winnerFaction = null;
         room.winnerMessage = null;
@@ -1246,6 +1317,31 @@ wss.on('connection', (ws) => {
         room.aiError = null;
         assignRoles(room);
         enterPhase(room, 'ROLE_REVEAL');
+        break;
+      }
+
+      case 'game:ready_role_reveal': {
+        if (room.phase !== 'ROLE_REVEAL') return;
+        actor.readyToSkip = !actor.readyToSkip;
+        const connectedHumans = room.players.filter((p) => !p.isBot && p.connected);
+        broadcastRoom(room);
+        if (connectedHumans.length > 0 && connectedHumans.every((p) => p.readyToSkip)) {
+          enterPhase(room, 'NIGHT_PHASE');
+        }
+        break;
+      }
+
+      case 'game:force_next_phase': {
+        if (!actor.isHost) return;
+        if (room.phase === 'ROLE_REVEAL') {
+          enterPhase(room, 'NIGHT_PHASE');
+        } else if (room.phase === 'NIGHT_PHASE') {
+          resolveNight(room);
+        } else if (room.phase === 'DAY_DISCUSSION') {
+          enterPhase(room, 'DAY_VOTING');
+        } else if (room.phase === 'DAY_VOTING') {
+          resolveDayVoting(room);
+        }
         break;
       }
 
@@ -1305,7 +1401,9 @@ wss.on('connection', (ws) => {
 
       case 'game:vote': {
         if (room.phase !== 'DAY_VOTING' || !actor.alive) return;
-        if (event.targetId === 'SKIP') {
+        if (event.targetId === null) {
+          actor.voteTargetId = null;
+        } else if (event.targetId === 'SKIP') {
           actor.voteTargetId = 'SKIP';
         } else {
           const valid = room.players.find(
@@ -1327,6 +1425,7 @@ wss.on('connection', (ws) => {
         room.messages = [];
         room.morningEvents = [];
         room.voteResults = [];
+        room.voteSummary = [];
         room.exiledPlayerId = null;
         room.winnerFaction = null;
         room.winnerMessage = null;
@@ -1342,6 +1441,42 @@ wss.on('connection', (ws) => {
         broadcastRoom(room);
         break;
       }
+
+      case 'voice:state': {
+        const wasJoined = actor.voiceJoined;
+        actor.voiceJoined = Boolean(event.joined);
+        actor.voiceMuted = Boolean(event.joined && event.muted);
+
+        if (wasJoined && !actor.voiceJoined) {
+          const leavePayload: ServerToClientEvent = {
+            type: 'voice:peer_left',
+            peerId: actor.id,
+          };
+          const rawLeave = JSON.stringify(leavePayload);
+          for (const p of room.players) {
+            if (p.id !== actor.id && p.ws && p.ws.readyState === WebSocket.OPEN) {
+              p.ws.send(rawLeave);
+            }
+          }
+        }
+
+        broadcastRoom(room);
+        break;
+      }
+
+      case 'voice:signal': {
+        const target = room.players.find(
+          (p) => p.id === event.targetId && !p.isBot && p.connected && p.ws
+        );
+        if (!target || !target.ws || target.ws.readyState !== WebSocket.OPEN) return;
+        const relayPayload: ServerToClientEvent = {
+          type: 'voice:signal',
+          fromId: actor.id,
+          signal: event.signal,
+        };
+        target.ws.send(JSON.stringify(relayPayload));
+        break;
+      }
     }
   });
 
@@ -1353,6 +1488,10 @@ wss.on('connection', (ws) => {
 
     const leaving = room.players.find((p) => p.id === session.playerId);
     if (!leaving) return;
+
+    const wasVoiceJoined = leaving.voiceJoined;
+    leaving.voiceJoined = false;
+    leaving.voiceMuted = false;
 
     if (room.phase === 'LOBBY') {
       room.players = room.players.filter((p) => p.id !== leaving.id);
@@ -1375,12 +1514,30 @@ wss.on('connection', (ws) => {
         return;
       }
     }
+
+    if (wasVoiceJoined) {
+      const leavePayload: ServerToClientEvent = {
+        type: 'voice:peer_left',
+        peerId: leaving.id,
+      };
+      const rawLeave = JSON.stringify(leavePayload);
+      for (const p of room.players) {
+        if (p.id !== leaving.id && p.ws && p.ws.readyState === WebSocket.OPEN) {
+          p.ws.send(rawLeave);
+        }
+      }
+    }
+
     broadcastRoom(room);
   });
 });
 
 async function startServer() {
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
+
+  app.get('/healthz', (_req, res) => {
+    res.status(200).send('ok');
+  });
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

@@ -45,6 +45,7 @@ export interface RoomSettings {
   nightSeconds: number;
   discussionSeconds: number;
   votingSeconds: number;
+  anonymousVoting: boolean;
 }
 
 export interface PublicPlayer {
@@ -62,6 +63,8 @@ export interface PublicPlayer {
   hasActedNight?: boolean;
   hasVotedDay?: boolean;
   readyToSkip?: boolean;
+  voiceJoined?: boolean;
+  voiceMuted?: boolean;
 }
 
 export interface ChatMessage {
@@ -82,12 +85,19 @@ export interface VoteTallyItem {
   targetName: string;
 }
 
+export interface VoteSummaryItem {
+  targetId: string | 'SKIP';
+  targetName: string;
+  count: number;
+}
+
 export interface PrivatePlayerState {
   myId: string;
   apparentRole: ApparentRoleId;
   trueRole: TrueRoleId;
   impostorTeammates: Array<{ id: string; name: string }>;
   nightTargetId: string | null;
+  myVoteTargetId: string | 'SKIP' | null;
   nightLogs: Array<{ day: number; text: string }>;
 }
 
@@ -111,11 +121,18 @@ export interface PublicRoomState {
   messages: ChatMessage[];
   morningEvents: string[];
   voteResults: VoteTallyItem[];
+  voteSummary: VoteSummaryItem[];
   exiledPlayerId: string | null;
   winnerFaction: Faction | 'JESTER' | null;
   winnerMessage: string | null;
   gameOverReveal: GameOverRevealItem[] | null;
   aiError: string | null;
+}
+
+export interface VoiceSignalPayload {
+  kind: 'offer' | 'answer' | 'ice';
+  sdp?: RTCSessionDescriptionInit;
+  candidate?: RTCIceCandidateInit;
 }
 
 export type ClientToServerEvent =
@@ -126,12 +143,18 @@ export type ClientToServerEvent =
   | { type: 'lobby:add_bot' }
   | { type: 'lobby:remove_bot'; botId: string }
   | { type: 'game:start' }
+  | { type: 'game:ready_role_reveal' }
+  | { type: 'game:force_next_phase' }
   | { type: 'game:night_action'; targetId: string | null }
   | { type: 'game:chat'; text: string }
   | { type: 'game:skip_discussion' }
-  | { type: 'game:vote'; targetId: string | 'SKIP' }
-  | { type: 'game:return_lobby' };
+  | { type: 'game:vote'; targetId: string | 'SKIP' | null }
+  | { type: 'game:return_lobby' }
+  | { type: 'voice:state'; joined: boolean; muted: boolean }
+  | { type: 'voice:signal'; targetId: string; signal: VoiceSignalPayload };
 
 export type ServerToClientEvent =
   | { type: 'room:state'; state: PublicRoomState; privateState: PrivatePlayerState | null; myId: string }
-  | { type: 'room:error'; message: string };
+  | { type: 'room:error'; message: string }
+  | { type: 'voice:signal'; fromId: string; signal: VoiceSignalPayload }
+  | { type: 'voice:peer_left'; peerId: string };

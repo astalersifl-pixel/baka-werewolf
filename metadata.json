@@ -1,6 +1,6 @@
 {
   "name": "おバカ人狼",
   "description": "笑いと勘違いが飛び交う、おバカ役職＆珍ルール満載のブラウザ人狼パーティーゲーム。1人でAI村人と対戦、または1台でみんなと回しプレイで遊べます。",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

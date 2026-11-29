@@ -6,12 +6,15 @@ import {
   Copy,
   Crown,
   LogIn,
+  Mic,
+  MicOff,
   Minus,
   Play,
   Plus,
   Trash2,
   UserPlus,
 } from 'lucide-react';
+import { VoiceChatController } from '../hooks/useVoiceChat';
 import {
   FEIGN_ROLES,
   HAT_OPTIONS,
@@ -26,26 +29,25 @@ import {
   TrueRoleId,
 } from '../shared/feignTypes';
 import { FeignAvatar } from './FeignAvatar';
+import { RoleMedallion } from './RoleCard';
+import { VoiceChatBar } from './VoiceChatBar';
 
 interface LobbyViewProps {
   roomState: PublicRoomState | null;
   myId: string | null;
   initialRoomCode: string;
+  voice: VoiceChatController;
   onSendEvent: (ev: ClientToServerEvent) => void;
   onOpenRules: () => void;
-  sectionRefs: {
-    howto: React.RefObject<HTMLElement | null>;
-    roles: React.RefObject<HTMLElement | null>;
-  };
 }
 
 export const LobbyView: React.FC<LobbyViewProps> = ({
   roomState,
   myId,
   initialRoomCode,
+  voice,
   onSendEvent,
   onOpenRules,
-  sectionRefs,
 }) => {
   const [name, setName] = useState('むらびと');
   const [joinCode, setJoinCode] = useState(initialRoomCode);
@@ -139,6 +141,15 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             </div>
           </div>
 
+          <div className="mt-5">
+            <VoiceChatBar
+              players={roomState.players}
+              myId={me.id}
+              voice={voice}
+              variant="lobby"
+            />
+          </div>
+
           <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Left: Player Roster + Profile Customization */}
             <div className="lg:col-span-5 space-y-5">
@@ -174,6 +185,18 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                             <span>{p.name}</span>
                             {p.isHost && <Crown className="h-3.5 w-3.5 text-amber-500 shrink-0" />}
                             {p.isBot && <Bot className="h-3.5 w-3.5 text-slate-500 shrink-0" />}
+                            {p.voiceJoined &&
+                              (p.voiceMuted ? (
+                                <MicOff className="h-3.5 w-3.5 text-red-500 shrink-0" />
+                              ) : (
+                                <Mic
+                                  className={`h-3.5 w-3.5 shrink-0 ${
+                                    voice.speakingIds.has(p.id)
+                                      ? 'text-emerald-600'
+                                      : 'text-slate-400'
+                                  }`}
+                                />
+                              ))}
                           </p>
                           <p className="text-xs text-slate-500">
                             {col.label}の家 · {p.isBot ? 'AIボット' : p.id === me.id ? 'あなた' : 'プレイヤー'}
@@ -309,14 +332,28 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     <div
                       key={role.id}
                       className={`flex items-center justify-between rounded-xl border px-3 py-2 transition-colors ${
-                        qty > 0
-                          ? 'border-slate-300 bg-white'
-                          : 'border-slate-200 bg-slate-50 opacity-75'
+                        qty > 0 ? '' : 'border-slate-200 bg-slate-50 opacity-75'
                       }`}
+                      style={
+                        qty > 0
+                          ? {
+                              backgroundColor: role.surfaceHex,
+                              borderColor: role.borderHex,
+                            }
+                          : undefined
+                      }
                     >
-                      <div className="min-w-0 pr-2">
-                        <p className="text-xs font-bold text-slate-900 truncate">{role.name}</p>
-                        <p className="text-[11px] text-slate-500 truncate">{role.factionLabel}</p>
+                      <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                        <RoleMedallion roleId={role.id} size="sm" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate">{role.name}</p>
+                          <p
+                            className="text-[11px] font-medium truncate"
+                            style={{ color: qty > 0 ? role.inkHex : '#64748B' }}
+                          >
+                            {role.factionLabel}
+                          </p>
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -347,59 +384,131 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 })}
               </div>
 
-              {/* Timers */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-800">夜の行動時間</span>
-                  <div className="flex gap-1">
-                    {[20, 30, 45].map((sec) => (
+              {/* Timers & Voting Rules */}
+              <div className="space-y-3 border-t border-slate-100 pt-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800">夜の行動時間</span>
+                    <div className="flex flex-wrap gap-1">
+                      {[20, 30, 45, 0].map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() =>
+                            onSendEvent({
+                              type: 'lobby:update_settings',
+                              settings: { nightSeconds: sec },
+                            })
+                          }
+                          className={`rounded-lg px-2.5 py-1.5 font-bold font-mono-num cursor-pointer disabled:cursor-default ${
+                            roomState.settings.nightSeconds === sec
+                              ? 'bg-emerald-800 text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          {sec === 0 ? '無制限' : `${sec}秒`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800">昼の議論時間</span>
+                    <div className="flex flex-wrap gap-1">
+                      {[60, 90, 120, 0].map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() =>
+                            onSendEvent({
+                              type: 'lobby:update_settings',
+                              settings: { discussionSeconds: sec },
+                            })
+                          }
+                          className={`rounded-lg px-2.5 py-1.5 font-bold font-mono-num cursor-pointer disabled:cursor-default ${
+                            roomState.settings.discussionSeconds === sec
+                              ? 'bg-emerald-800 text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          {sec === 0 ? '無制限' : `${sec}秒`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800">投票時間</span>
+                    <div className="flex flex-wrap gap-1">
+                      {[20, 30, 45, 0].map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() =>
+                            onSendEvent({
+                              type: 'lobby:update_settings',
+                              settings: { votingSeconds: sec },
+                            })
+                          }
+                          className={`rounded-lg px-2.5 py-1.5 font-bold font-mono-num cursor-pointer disabled:cursor-default ${
+                            roomState.settings.votingSeconds === sec
+                              ? 'bg-emerald-800 text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          {sec === 0 ? '無制限' : `${sec}秒`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800">投票の公開設定</span>
+                    <div className="flex gap-1">
                       <button
-                        key={sec}
                         type="button"
                         disabled={!isHost}
                         onClick={() =>
                           onSendEvent({
                             type: 'lobby:update_settings',
-                            settings: { nightSeconds: sec },
+                            settings: { anonymousVoting: false },
                           })
                         }
-                        className={`rounded-lg px-2.5 py-1.5 font-bold font-mono-num cursor-pointer ${
-                          roomState.settings.nightSeconds === sec
+                        className={`rounded-lg px-2.5 py-1.5 font-bold cursor-pointer disabled:cursor-default ${
+                          !roomState.settings.anonymousVoting
                             ? 'bg-emerald-800 text-white'
-                            : 'bg-slate-100 text-slate-700'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                         }`}
                       >
-                        {sec}秒
+                        誰の票か公開
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() =>
+                          onSendEvent({
+                            type: 'lobby:update_settings',
+                            settings: { anonymousVoting: true },
+                          })
+                        }
+                        className={`rounded-lg px-2.5 py-1.5 font-bold cursor-pointer disabled:cursor-default ${
+                          roomState.settings.anonymousVoting
+                            ? 'bg-emerald-800 text-white'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        匿名（非公開）
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-800">昼の議論時間</span>
-                  <div className="flex gap-1">
-                    {[60, 90, 120].map((sec) => (
-                      <button
-                        key={sec}
-                        type="button"
-                        disabled={!isHost}
-                        onClick={() =>
-                          onSendEvent({
-                            type: 'lobby:update_settings',
-                            settings: { discussionSeconds: sec },
-                          })
-                        }
-                        className={`rounded-lg px-2.5 py-1.5 font-bold font-mono-num cursor-pointer ${
-                          roomState.settings.discussionSeconds === sec
-                            ? 'bg-emerald-800 text-white'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {sec}秒
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <p className="text-[11px] text-slate-500">
+                  ※ 開始時の「役職の確認」は常に時間無制限です。行動や投票は同じ対象をもう一度クリックするとキャンセルできます。
+                </p>
               </div>
             </div>
           </div>
@@ -409,31 +518,31 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-12 space-y-14">
+    <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 lg:py-7 space-y-5">
       {/* Hero + Create / Join Room */}
-      <section className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-stretch">
-        <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-6 sm:p-8 text-slate-900 shadow-2xl flex flex-col justify-between space-y-6">
-          <div className="space-y-3">
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-stretch">
+        <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5 sm:p-7 text-slate-900 shadow-2xl flex flex-col justify-between space-y-5">
+          <div className="space-y-2">
             <p className="text-xs font-bold text-emerald-800">
               Feign風リアルタイムおバカ人狼 · オンライン部屋＆AIボット対戦対応
             </p>
-            <h1 className="font-display text-3xl sm:text-4xl leading-tight text-slate-900 [text-wrap:balance]">
-              自分が「おバカ」だと気づけない！？騙し合いと勘違いの村へようこそ
+            <h1 className="font-display text-2xl sm:text-3xl leading-tight text-slate-900 [text-wrap:balance]">
+              自分が「おバカ」だと気づけない！？騙し合いと勘違いの村
             </h1>
-            <p className="text-sm leading-relaxed text-slate-600">
-              夜に村の家々を訪問して調査・追跡・護衛・襲撃！でも村の中には「自分が正常な調査役だと思い込んでいるおバカ」が紛れ込んでいるかも…。
+            <p className="text-xs sm:text-sm leading-relaxed text-slate-600">
+              夜に家々を訪問して調査・追跡・護衛・襲撃！でも「自分が正常だと思い込んでいるおバカ」が嘘の情報を流すかも…。
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 rounded-xl border border-slate-200 bg-white p-4 items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 rounded-xl border border-slate-200 bg-white p-3.5 items-center">
             <div className="sm:col-span-3 flex flex-col items-center gap-1">
-              <FeignAvatar color={color} hat={hat} size={74} />
+              <FeignAvatar color={color} hat={hat} size={66} />
               <span className="text-xs font-bold text-slate-500">
                 {PLAYER_COLORS[color].label}の家
               </span>
             </div>
 
-            <div className="sm:col-span-9 space-y-3">
+            <div className="sm:col-span-9 space-y-2.5">
               <div>
                 <label htmlFor="player-name" className="block text-xs font-bold text-slate-700 mb-1">
                   プレイヤー名
@@ -444,7 +553,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   maxLength={12}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-sm font-bold text-slate-900 focus:border-emerald-700 focus:bg-white focus:outline-none min-h-[42px]"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-bold text-slate-900 focus:border-emerald-700 focus:bg-white focus:outline-none min-h-[40px]"
                 />
               </div>
 
@@ -455,7 +564,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     type="button"
                     onClick={() => setColor(cId)}
                     aria-label={PLAYER_COLORS[cId].label}
-                    className={`h-7 w-7 rounded-md border-2 cursor-pointer ${
+                    className={`h-6 w-6 rounded-md border-2 cursor-pointer ${
                       color === cId ? 'border-slate-900 scale-110' : 'border-transparent'
                     }`}
                     style={{ backgroundColor: PLAYER_COLORS[cId].fill }}
@@ -469,7 +578,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     key={h.id}
                     type="button"
                     onClick={() => setHat(h.id)}
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                    className={`rounded-lg border px-2 py-1 text-xs font-bold cursor-pointer ${
                       hat === h.id
                         ? 'border-emerald-800 bg-emerald-900 text-white'
                         : 'border-slate-200 bg-slate-50 text-slate-700'
@@ -486,7 +595,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             <button
               type="button"
               onClick={() => onSendEvent({ type: 'room:create', name, color, hat })}
-              className="flex items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-red-500 transition-colors cursor-pointer min-h-[48px]"
+              className="flex items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-3 text-sm font-bold text-white hover:bg-red-500 transition-colors cursor-pointer min-h-[46px]"
             >
               <UserPlus className="h-4 w-4" />
               <span>新しい村（部屋）を作る</span>
@@ -512,12 +621,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="部屋コード"
-                className="w-28 rounded-xl border border-slate-300 bg-white px-3 py-2 text-center font-mono-num text-sm font-bold uppercase text-slate-900 focus:border-emerald-700 focus:outline-none min-h-[48px]"
+                className="w-28 rounded-xl border border-slate-300 bg-white px-3 py-2 text-center font-mono-num text-sm font-bold uppercase text-slate-900 focus:border-emerald-700 focus:outline-none min-h-[46px]"
               />
               <button
                 type="submit"
                 disabled={!joinCode.trim()}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-45 cursor-pointer min-h-[48px]"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-45 cursor-pointer min-h-[46px]"
               >
                 <LogIn className="h-4 w-4" />
                 <span>参加</span>
@@ -527,7 +636,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         </div>
 
         <div className="lg:col-span-5 overflow-hidden rounded-2xl border border-white/15 bg-[#08241B] shadow-2xl flex flex-col">
-          <div className="relative flex-1 min-h-[260px]">
+          <div className="relative flex-1 min-h-[240px]">
             {!bannerError ? (
               <img
                 src="/src/assets/images/game_village_banner_1795788143018.jpg"
@@ -539,74 +648,44 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             ) : (
               <div className="h-full w-full bg-emerald-950" />
             )}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/85 via-black/45 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 p-5 text-white space-y-1.5">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/85 via-black/45 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 p-5 text-white space-y-1">
               <p className="text-xs font-bold text-amber-300">
                 1人でAIボットと練習も、友達と通信対戦もOK
               </p>
               <p className="text-sm font-bold leading-snug">
-                「部屋を作る」→「AIボットを追加」なら1人ですぐにFeignの駆け引きを遊べます！
+                「部屋を作る」→「AIボットを追加」なら1人ですぐに遊べます！
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* How to Play Feign */}
-      <section ref={sectionRefs.howto} className="space-y-5">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-2xl text-white">Feign式「おバカ人狼」のルール</h2>
-          <button
-            type="button"
-            onClick={onOpenRules}
-            className="text-xs font-bold text-amber-300 hover:underline cursor-pointer"
-          >
-            詳細ルール・勝利条件を開く
-          </button>
-        </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="rounded-2xl border border-white/15 bg-[#08241B]/90 p-6 text-white">
-            <p className="font-mono-num text-xs font-bold text-amber-300">01. 「おバカ」は自覚ゼロ！</p>
-            <h3 className="mt-2 text-lg font-bold">嘘の結果を本気で信じる恐怖</h3>
-            <p className="mt-2 text-sm leading-relaxed text-emerald-100/80">
-              おバカに選ばれた人は、画面上「調査員」や「監視者」など普通の役職に見えます。しかし夜の結果がすべてデタラメ！誰が本当におバカなのか推理しよう。
-            </p>
+      {/* Compact Rules & Roles Strip */}
+      <section className="rounded-2xl border border-white/15 bg-[#08241B]/90 px-5 py-4 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs flex-1">
+          <div>
+            <p className="font-bold text-amber-300">01. 「おバカ」は自覚ゼロ</p>
+            <p className="mt-0.5 text-emerald-100/80">普通の役職に見えて、実は嘘の結果が返ってくる！</p>
           </div>
-          <div className="rounded-2xl border border-white/15 bg-[#08241B]/90 p-6 text-white">
-            <p className="font-mono-num text-xs font-bold text-amber-300">02. 夜の家訪問システム</p>
-            <h3 className="mt-2 text-lg font-bold">誰が誰の家に行ったかが鍵</h3>
-            <p className="mt-2 text-sm leading-relaxed text-emerald-100/80">
-              夜はマップ上の家をクリックして訪問！監視者（家を見張る）や追跡者（尾行する）の証言を突き合わせると、殺し屋の嘘がボロボロ見えてきます。
-            </p>
+          <div>
+            <p className="font-bold text-amber-300">02. 夜の家訪問システム</p>
+            <p className="mt-0.5 text-emerald-100/80">誰が誰の家に行ったかを監視・追跡して嘘を見抜く。</p>
           </div>
-          <div className="rounded-2xl border border-white/15 bg-[#08241B]/90 p-6 text-white">
-            <p className="font-mono-num text-xs font-bold text-amber-300">03. 推理メモ帳で整理</p>
-            <h3 className="mt-2 text-lg font-bold">COとクロ白をタグ付け</h3>
-            <p className="mt-2 text-sm leading-relaxed text-emerald-100/80">
-              画面右側の推理メモ帳で、全員の発言や役職COをワンクリックでタグ付け！情報が整理できればおバカと人狼を見分けられます。
-            </p>
+          <div>
+            <p className="font-bold text-amber-300">03. 推理メモ帳で整理</p>
+            <p className="mt-0.5 text-emerald-100/80">12種類の役職COをメモしながら投票で追放しよう。</p>
           </div>
         </div>
-      </section>
 
-      {/* Role Encyclopedia */}
-      <section ref={sectionRefs.roles} className="space-y-5 pb-8">
-        <h2 className="font-display text-2xl text-white">登場役職一覧（12種類）</h2>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Object.values(FEIGN_ROLES).map((role) => (
-            <div
-              key={role.id}
-              className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5 text-slate-900 shadow-lg"
-            >
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                <span>{role.factionLabel}</span>
-                <span>{role.canActAtNight ? '夜訪問あり' : 'パッシブ/昼'}</span>
-              </div>
-              <h3 className="mt-1.5 font-display text-xl text-slate-900">{role.name}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-700">{role.summary}</p>
-            </div>
-          ))}
-        </div>
+        <button
+          type="button"
+          onClick={onOpenRules}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-300 transition-colors cursor-pointer shrink-0 min-h-[42px]"
+        >
+          <BookOpen className="h-4 w-4" />
+          <span>詳しいルール・全12役職を見る</span>
+        </button>
       </section>
     </main>
   );

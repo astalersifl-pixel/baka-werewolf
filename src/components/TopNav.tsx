@@ -7,7 +7,6 @@ interface TopNavProps {
   soundEnabled: boolean;
   onToggleSound: () => void;
   onOpenRules: () => void;
-  onOpenRolesSection?: () => void;
   onRequestLeave?: () => void;
 }
 
@@ -17,7 +16,6 @@ export const TopNav: React.FC<TopNavProps> = ({
   soundEnabled,
   onToggleSound,
   onOpenRules,
-  onOpenRolesSection,
   onRequestLeave,
 }) => {
   return (
@@ -41,15 +39,6 @@ export const TopNav: React.FC<TopNavProps> = ({
           >
             ルール・役職確認
           </button>
-          {!inRoom && onOpenRolesSection && (
-            <button
-              type="button"
-              onClick={onOpenRolesSection}
-              className="hidden sm:inline-block hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              役職一覧
-            </button>
-          )}
           {inRoom && (
             <>
               <span className="hidden sm:inline font-mono-num text-xs text-emerald-200/80 whitespace-nowrap">

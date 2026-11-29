@@ -9,8 +9,9 @@ interface VillageMapProps {
   phase: GamePhase;
   privateState: PrivatePlayerState | null;
   selectedVoteId: string | 'SKIP' | null;
-  onSelectNightTarget: (targetId: string) => void;
-  onVoteTarget: (targetId: string | 'SKIP') => void;
+  speakingIds?: Set<string>;
+  onSelectNightTarget: (targetId: string | null) => void;
+  onVoteTarget: (targetId: string | 'SKIP' | null) => void;
 }
 
 export const VillageMap: React.FC<VillageMapProps> = ({
@@ -19,6 +20,7 @@ export const VillageMap: React.FC<VillageMapProps> = ({
   phase,
   privateState,
   selectedVoteId,
+  speakingIds,
   onSelectNightTarget,
   onVoteTarget,
 }) => {
@@ -146,6 +148,7 @@ export const VillageMap: React.FC<VillageMapProps> = ({
           const pos = positions[idx];
           const colorMeta = PLAYER_COLORS[p.color];
           const isMe = p.id === myId;
+          const isSpeaking = Boolean(speakingIds?.has(p.id) && !p.voiceMuted);
           const isTeammate = teammateIds.has(p.id);
           const isSelectedNight = isNight && privateState?.nightTargetId === p.id;
           const isSelectedVote = isVoting && selectedVoteId === p.id;
@@ -158,8 +161,11 @@ export const VillageMap: React.FC<VillageMapProps> = ({
           const clickable = canClickNight || canClickVote;
 
           const handleClick = () => {
-            if (canClickNight) onSelectNightTarget(p.id);
-            else if (canClickVote) onVoteTarget(p.id);
+            if (canClickNight) {
+              onSelectNightTarget(isSelectedNight ? null : p.id);
+            } else if (canClickVote) {
+              onVoteTarget(isSelectedVote ? null : p.id);
+            }
           };
 
           return (
@@ -282,8 +288,8 @@ export const VillageMap: React.FC<VillageMapProps> = ({
                 height="20"
                 rx="5"
                 fill={isMe ? '#FACC15' : '#0F172A'}
-                stroke="#FFFFFF"
-                strokeWidth="1.5"
+                stroke={isSpeaking ? '#34D399' : '#FFFFFF'}
+                strokeWidth={isSpeaking ? '2.5' : '1.5'}
               />
               <text
                 x="0"
@@ -319,18 +325,18 @@ export const VillageMap: React.FC<VillageMapProps> = ({
       {isVoting && me?.alive && (
         <div className="border-t border-white/15 bg-black/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-white">
           <p className="text-xs sm:text-sm font-medium">
-            マップ上の「追放したい人の家」をクリックするか、スキップを選んでください。
+            マップ上の「追放したい人の家」をクリック（同じ相手をもう一度押すと取消）。
           </p>
           <button
             type="button"
-            onClick={() => onVoteTarget('SKIP')}
+            onClick={() => onVoteTarget(selectedVoteId === 'SKIP' ? null : 'SKIP')}
             className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer min-h-[40px] ${
               selectedVoteId === 'SKIP'
-                ? 'bg-amber-400 text-slate-950'
+                ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
                 : 'border border-white/25 bg-white/10 text-white hover:bg-white/20'
             }`}
           >
-            {selectedVoteId === 'SKIP' ? 'スキップ選択中' : '投票をスキップする'}
+            {selectedVoteId === 'SKIP' ? 'スキップ選択中（押して取消）' : '投票をスキップする'}
           </button>
         </div>
       )}
@@ -342,7 +348,7 @@ export const VillageMap: React.FC<VillageMapProps> = ({
               <span className="text-slate-300">あなたは幽霊として村の夜を見守っています…</span>
             ) : myApparentRole?.canActAtNight ? (
               <span className="font-medium text-amber-200">
-                {myApparentRole.name}：{myApparentRole.nightInstruction}
+                {myApparentRole.name}：{myApparentRole.nightInstruction}（もう一度押すと取消）
               </span>
             ) : (
               <span className="text-slate-300">
@@ -351,10 +357,13 @@ export const VillageMap: React.FC<VillageMapProps> = ({
             )}
           </div>
           {privateState?.nightTargetId && (
-            <span className="text-xs font-bold text-emerald-300">
-              訪問先：
-              {players.find((p) => p.id === privateState.nightTargetId)?.name ?? ''}の家
-            </span>
+            <button
+              type="button"
+              onClick={() => onSelectNightTarget(null)}
+              className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
+            >
+              訪問先：{players.find((p) => p.id === privateState.nightTargetId)?.name ?? ''}の家（取消）
+            </button>
           )}
         </div>
       )}
@@ -362,17 +371,24 @@ export const VillageMap: React.FC<VillageMapProps> = ({
       {/* Mini avatar bar along bottom during day for quick visual reference */}
       {!isNight && (
         <div className="border-t border-white/10 bg-black/25 px-4 py-2 flex items-center gap-3 overflow-x-auto">
-          {players.map((p) => (
-            <div
-              key={p.id}
-              className="flex items-center gap-1.5 shrink-0 text-xs text-white/90"
-            >
-              <FeignAvatar color={p.color} hat={p.hat} alive={p.alive} size={28} />
-              <span className={p.alive ? 'font-medium' : 'line-through text-white/45'}>
-                {p.name}
-              </span>
-            </div>
-          ))}
+          {players.map((p) => {
+            const isSpeaking = Boolean(speakingIds?.has(p.id) && !p.voiceMuted);
+            return (
+              <div
+                key={p.id}
+                className={`flex items-center gap-1.5 shrink-0 text-xs rounded-lg px-1.5 py-0.5 border transition-colors ${
+                  isSpeaking
+                    ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                    : 'border-transparent text-white/90'
+                }`}
+              >
+                <FeignAvatar color={p.color} hat={p.hat} alive={p.alive} size={28} />
+                <span className={p.alive ? 'font-medium' : 'line-through text-white/45'}>
+                  {p.name}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

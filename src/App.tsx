@@ -4,11 +4,13 @@ import { GameView } from './components/GameView';
 import { LobbyView } from './components/LobbyView';
 import { RulesModal } from './components/RulesModal';
 import { TopNav } from './components/TopNav';
+import { useVoiceChat } from './hooks/useVoiceChat';
 import {
   ClientToServerEvent,
   PrivatePlayerState,
   PublicRoomState,
   ServerToClientEvent,
+  VoiceSignalPayload,
 } from './shared/feignTypes';
 import { sfx } from './utils/sound';
 
@@ -24,9 +26,8 @@ export default function App() {
   const wsRef = useRef<WebSocket | null>(null);
   const pendingEventRef = useRef<ClientToServerEvent | null>(null);
   const prevPhaseRef = useRef<string | null>(null);
-
-  const howtoRef = useRef<HTMLElement>(null);
-  const rolesRef = useRef<HTMLElement>(null);
+  const voiceSignalHandlerRef = useRef<(fromId: string, signal: VoiceSignalPayload) => void>(() => {});
+  const voicePeerLeftHandlerRef = useRef<(peerId: string) => void>(() => {});
 
   const initialRoomCode =
     typeof window !== 'undefined'
@@ -59,6 +60,14 @@ export default function App() {
         const event = JSON.parse(msg.data) as ServerToClientEvent;
         if (event.type === 'room:error') {
           setWsError(event.message);
+          return;
+        }
+        if (event.type === 'voice:signal') {
+          voiceSignalHandlerRef.current(event.fromId, event.signal);
+          return;
+        }
+        if (event.type === 'voice:peer_left') {
+          voicePeerLeftHandlerRef.current(event.peerId);
           return;
         }
         if (event.type === 'room:state') {
@@ -116,8 +125,13 @@ export default function App() {
     [connectSocket]
   );
 
+  const voice = useVoiceChat({ roomState, myId, sendEvent });
+  voiceSignalHandlerRef.current = voice.handleVoiceSignal;
+  voicePeerLeftHandlerRef.current = voice.handlePeerLeft;
+
   const handleLeaveRoom = () => {
     setShowLeaveConfirm(false);
+    voice.leaveVoice();
     wsRef.current?.close();
     wsRef.current = null;
     setRoomState(null);
@@ -145,9 +159,6 @@ export default function App() {
         soundEnabled={soundEnabled}
         onToggleSound={handleToggleSound}
         onOpenRules={() => setShowRulesModal(true)}
-        onOpenRolesSection={() =>
-          rolesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        }
         onRequestLeave={() => {
           if (inMatch) setShowLeaveConfirm(true);
           else handleLeaveRoom();
@@ -171,9 +182,9 @@ export default function App() {
           roomState={roomState}
           myId={myId}
           initialRoomCode={initialRoomCode}
+          voice={voice}
           onSendEvent={sendEvent}
           onOpenRules={() => setShowRulesModal(true)}
-          sectionRefs={{ howto: howtoRef, roles: rolesRef }}
         />
       ) : (
         roomState &&
@@ -182,7 +193,9 @@ export default function App() {
             roomState={roomState}
             privateState={privateState}
             myId={myId}
+            voice={voice}
             onSendEvent={sendEvent}
+            onOpenRules={() => setShowRulesModal(true)}
           />
         )
       )}

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   Eye,
   EyeOff,
   FileText,
@@ -15,6 +16,7 @@ import {
   Timer,
   Trophy,
 } from 'lucide-react';
+import { VoiceChatController } from '../hooks/useVoiceChat';
 import { FEIGN_ROLES, PLAYER_COLORS } from '../shared/feignRoles';
 import {
   ClientToServerEvent,
@@ -23,20 +25,26 @@ import {
 } from '../shared/feignTypes';
 import { FeignAvatar } from './FeignAvatar';
 import { MemoPad, PlayerMemo } from './MemoPad';
+import { PlayerRoleDetailCard, RoleMedallion } from './RoleCard';
 import { VillageMap } from './VillageMap';
+import { VoiceChatBar } from './VoiceChatBar';
 
 interface GameViewProps {
   roomState: PublicRoomState;
   privateState: PrivatePlayerState | null;
   myId: string;
+  voice: VoiceChatController;
   onSendEvent: (ev: ClientToServerEvent) => void;
+  onOpenRules: () => void;
 }
 
 export const GameView: React.FC<GameViewProps> = ({
   roomState,
   privateState,
   myId,
+  voice,
   onSendEvent,
+  onOpenRules,
 }) => {
   const [nowMs, setNowMs] = useState(Date.now());
   const [rightTab, setRightTab] = useState<'CHAT' | 'MEMO'>('CHAT');
@@ -55,8 +63,10 @@ export const GameView: React.FC<GameViewProps> = ({
   useEffect(() => {
     if (roomState.phase !== 'DAY_VOTING') {
       setSelectedVoteId(null);
+    } else if (privateState) {
+      setSelectedVoteId(privateState.myVoteTargetId ?? null);
     }
-  }, [roomState.phase]);
+  }, [roomState.phase, privateState]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -68,8 +78,9 @@ export const GameView: React.FC<GameViewProps> = ({
   }, [roomState.phaseEndsAt, nowMs]);
 
   const me = roomState.players.find((p) => p.id === myId);
-  const myRole = privateState ? FEIGN_ROLES[privateState.apparentRole] : null;
   const isHost = Boolean(me?.isHost);
+  const connectedHumans = roomState.players.filter((p) => !p.isBot && p.connected);
+  const readyHumansCount = connectedHumans.filter((p) => p.readyToSkip).length;
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,7 +89,7 @@ export const GameView: React.FC<GameViewProps> = ({
     setChatInput('');
   };
 
-  const handleVote = (targetId: string | 'SKIP') => {
+  const handleVote = (targetId: string | 'SKIP' | null) => {
     setSelectedVoteId(targetId);
     onSendEvent({ type: 'game:vote', targetId });
   };
@@ -141,13 +152,37 @@ export const GameView: React.FC<GameViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {roomState.phaseEndsAt > 0 && (
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/30 px-3.5 py-2 font-mono-num text-base font-bold text-amber-300">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {roomState.phase !== 'GAME_OVER' && (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/30 px-3.5 py-2 font-mono-num text-sm sm:text-base font-bold text-amber-300">
                 <Timer className="h-4 w-4" />
-                <span>{secondsLeft}s</span>
+                <span>{roomState.phaseEndsAt > 0 ? `${secondsLeft}s` : '無制限'}</span>
               </div>
             )}
+
+            {isHost &&
+              roomState.phaseEndsAt === 0 &&
+              (roomState.phase === 'NIGHT_PHASE' ||
+                roomState.phase === 'DAY_DISCUSSION' ||
+                roomState.phase === 'DAY_VOTING') && (
+                <button
+                  type="button"
+                  onClick={() => onSendEvent({ type: 'game:force_next_phase' })}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20 cursor-pointer min-h-[40px]"
+                >
+                  <SkipForward className="h-3.5 w-3.5" />
+                  <span>次へ進める</span>
+                </button>
+              )}
+
+            <button
+              type="button"
+              onClick={onOpenRules}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/40 bg-amber-400/15 px-3.5 py-2 text-xs font-bold text-amber-200 hover:bg-amber-400/25 cursor-pointer min-h-[40px]"
+            >
+              <BookOpen className="h-4 w-4" />
+              <span>ルール・役職</span>
+            </button>
 
             <button
               type="button"
@@ -160,35 +195,38 @@ export const GameView: React.FC<GameViewProps> = ({
           </div>
         </div>
 
+        {/* WebRTC Voice Chat Strip */}
+        <VoiceChatBar
+          players={roomState.players}
+          myId={myId}
+          voice={voice}
+          variant="game"
+        />
+
         {/* Secret Role & Teammate Card */}
-        {showRoleBanner && myRole && (
-          <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] px-5 py-3.5 text-slate-900 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              {me && <FeignAvatar color={me.color} hat={me.hat} alive={me.alive} size={46} />}
-              <div>
-                <p className="text-xs font-bold text-slate-500">{myRole.factionLabel}</p>
-                <p className="font-display text-lg text-slate-900">{myRole.name}</p>
-                <p className="text-xs text-slate-600">{myRole.summary}</p>
-              </div>
-            </div>
-            {privateState && privateState.impostorTeammates.length > 0 && (
-              <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-xs font-bold text-red-900 shrink-0">
-                人狼の仲間：{privateState.impostorTeammates.map((t) => t.name).join('、')}
-              </div>
-            )}
-          </div>
+        {showRoleBanner && privateState && (
+          <PlayerRoleDetailCard
+            roleId={privateState.apparentRole}
+            player={me}
+            impostorTeammates={privateState.impostorTeammates}
+            variant="panel"
+          />
         )}
 
         {/* ROLE REVEAL OVERLAY */}
-        {roomState.phase === 'ROLE_REVEAL' && myRole && (
-          <div className="rounded-2xl border border-amber-300 bg-[#F8FAFC] p-8 text-center text-slate-900 shadow-2xl space-y-3">
-            <p className="text-xs font-bold text-amber-700">あなたの役職</p>
-            <h2 className="font-display text-3xl text-slate-900">{myRole.name}</h2>
-            <p className="text-sm text-slate-600 max-w-lg mx-auto">{myRole.summary}</p>
-            <p className="text-xs text-slate-400 font-mono-num pt-2">
-              まもなく1日目の夜が始まります（残り {secondsLeft}秒）
-            </p>
-          </div>
+        {roomState.phase === 'ROLE_REVEAL' && privateState && (
+          <PlayerRoleDetailCard
+            roleId={privateState.apparentRole}
+            player={me}
+            impostorTeammates={privateState.impostorTeammates}
+            variant="reveal"
+            readyToContinue={Boolean(me?.readyToSkip)}
+            readyHumanCount={readyHumansCount}
+            totalHumanCount={connectedHumans.length}
+            isHost={isHost}
+            onConfirmReady={() => onSendEvent({ type: 'game:ready_role_reveal' })}
+            onHostForceNext={() => onSendEvent({ type: 'game:force_next_phase' })}
+          />
         )}
 
         {/* GAME OVER REVEAL */}
@@ -224,25 +262,33 @@ export const GameView: React.FC<GameViewProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {roomState.gameOverReveal.map((item) => {
                     const isInsane = item.trueRole === 'insane';
+                    const roleMeta = FEIGN_ROLES[item.trueRole];
                     return (
                       <tr key={item.id}>
-                        <td className="px-4 py-3 font-bold text-slate-900 flex items-center gap-2.5">
-                          <FeignAvatar color={item.color} hat={item.hat} alive={item.alive} size={32} />
-                          <span>{item.name}</span>
+                        <td className="px-4 py-3 font-bold text-slate-900">
+                          <div className="flex items-center gap-2.5">
+                            <FeignAvatar color={item.color} hat={item.hat} alive={item.alive} size={32} />
+                            <span>{item.name}</span>
+                          </div>
                         </td>
                         <td className="px-4 py-3">
-                          {isInsane ? (
-                            <span className="font-bold text-amber-700">
-                              おバカ（本人には「{FEIGN_ROLES[item.apparentRole].name}」に見えていた！）
-                            </span>
-                          ) : (
-                            <span className="font-medium text-slate-800">
-                              {FEIGN_ROLES[item.trueRole].name} ·{' '}
-                              <span className="text-xs text-slate-500">
-                                {FEIGN_ROLES[item.trueRole].factionLabel}
+                          <div className="flex items-center gap-2.5">
+                            <RoleMedallion roleId={item.trueRole} size="sm" />
+                            {isInsane ? (
+                              <span className="font-bold" style={{ color: roleMeta.inkHex }}>
+                                おバカ（本人には「{FEIGN_ROLES[item.apparentRole].name}」に見えていた！）
                               </span>
-                            </span>
-                          )}
+                            ) : (
+                              <div>
+                                <span className="font-bold" style={{ color: roleMeta.inkHex }}>
+                                  {roleMeta.name}
+                                </span>
+                                <span className="text-xs text-slate-500 ml-1.5">
+                                  · {roleMeta.factionLabel}
+                                </span>
+                              </div>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-600">
                           {item.alive ? '生存' : '退場'}
@@ -282,6 +328,7 @@ export const GameView: React.FC<GameViewProps> = ({
                 phase={roomState.phase}
                 privateState={privateState}
                 selectedVoteId={selectedVoteId}
+                speakingIds={voice.speakingIds}
                 onSelectNightTarget={(targetId) =>
                   onSendEvent({ type: 'game:night_action', targetId })
                 }
@@ -305,9 +352,15 @@ export const GameView: React.FC<GameViewProps> = ({
               {/* Vote Result Box */}
               {roomState.phase === 'VOTE_RESULT' && (
                 <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5 text-slate-900 shadow-xl space-y-3">
-                  <div className="flex items-center gap-2 text-red-600 text-xs font-bold">
-                    <Gavel className="h-4 w-4" />
-                    <span>開票結果</span>
+                  <div className="flex items-center justify-between gap-2 text-red-600 text-xs font-bold">
+                    <div className="flex items-center gap-2">
+                      <Gavel className="h-4 w-4" />
+                      <span>
+                        {roomState.settings.anonymousVoting
+                          ? '開票結果（匿名投票 · 票数のみ）'
+                          : '開票結果'}
+                      </span>
+                    </div>
                   </div>
                   <p className="font-display text-xl">
                     {roomState.exiledPlayerId
@@ -316,17 +369,31 @@ export const GameView: React.FC<GameViewProps> = ({
                         }」が村から追放されました！`
                       : '同票またはスキップ多数のため、誰も追放されませんでした。'}
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    {roomState.voteResults.map((v, i) => (
-                      <div
-                        key={i}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-2 flex justify-between"
-                      >
-                        <span className="font-bold">{v.voterName}</span>
-                        <span className="text-red-700 font-bold">→ {v.targetName}</span>
-                      </div>
-                    ))}
-                  </div>
+                  {roomState.settings.anonymousVoting || roomState.voteResults.length === 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      {roomState.voteSummary.map((s, i) => (
+                        <div
+                          key={i}
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-2 flex justify-between"
+                        >
+                          <span className="font-bold text-slate-900">{s.targetName}</span>
+                          <span className="font-mono-num text-red-700 font-bold">{s.count}票</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      {roomState.voteResults.map((v, i) => (
+                        <div
+                          key={i}
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-2 flex justify-between"
+                        >
+                          <span className="font-bold">{v.voterName}</span>
+                          <span className="text-red-700 font-bold">→ {v.targetName}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

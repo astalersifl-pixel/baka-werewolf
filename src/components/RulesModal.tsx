@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BookOpen, Sparkles, X } from 'lucide-react';
 import { FEIGN_ROLES } from '../shared/feignRoles';
 import { Faction, RoomSettings, TrueRoleId } from '../shared/feignTypes';
+import { RoleMedallion } from './RoleCard';
 
 interface RulesModalProps {
   open: boolean;
@@ -150,14 +151,25 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                   <div className="flex flex-wrap gap-2 text-xs">
                     {(Object.keys(roomSettings.roleCounts) as TrueRoleId[])
                       .filter((id) => (roomSettings.roleCounts[id] ?? 0) > 0)
-                      .map((id) => (
-                        <span
-                          key={id}
-                          className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-800"
-                        >
-                          {FEIGN_ROLES[id].name} ×{roomSettings.roleCounts[id]}
-                        </span>
-                      ))}
+                      .map((id) => {
+                        const r = FEIGN_ROLES[id];
+                        return (
+                          <div
+                            key={id}
+                            className="inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 font-bold"
+                            style={{
+                              backgroundColor: r.surfaceHex,
+                              borderColor: r.borderHex,
+                              color: r.inkHex,
+                            }}
+                          >
+                            <RoleMedallion roleId={id} size="sm" />
+                            <span>
+                              {r.name} ×{roomSettings.roleCounts[id]}
+                            </span>
+                          </div>
+                        );
+                      })}
                   </div>
                 </div>
               )}
@@ -188,26 +200,46 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 ))}
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 {rolesList.map((role) => {
                   const roomQty = roomSettings?.roleCounts[role.id];
                   return (
                     <div
                       key={role.id}
-                      className="rounded-xl border border-slate-200 bg-white p-4 space-y-1.5"
+                      className="overflow-hidden rounded-xl border shadow-xs"
+                      style={{
+                        backgroundColor: role.surfaceHex,
+                        borderColor: role.borderHex,
+                      }}
                     >
-                      <div className="flex items-center justify-between text-xs text-slate-500 font-bold">
-                        <span>{role.factionLabel}</span>
-                        <span>
-                          {roomSettings
-                            ? `この部屋: ${roomQty ?? 0}枠`
-                            : role.canActAtNight
-                            ? '夜訪問あり'
-                            : 'パッシブ/昼'}
-                        </span>
+                      <div className="h-1 w-full" style={{ backgroundColor: role.badgeColor }} />
+                      <div className="p-4 space-y-2">
+                        <div className="flex items-start gap-3">
+                          <RoleMedallion roleId={role.id} size="md" />
+                          <div className="min-w-0 flex-1">
+                            <div
+                              className="flex items-center justify-between gap-2 text-[11px] font-bold"
+                              style={{ color: role.inkHex }}
+                            >
+                              <span>{role.factionLabel}</span>
+                              <span className="font-mono-num">
+                                {roomSettings
+                                  ? `この部屋: ${roomQty ?? 0}枠`
+                                  : role.canActAtNight
+                                  ? '夜訪問あり'
+                                  : 'パッシブ/昼'}
+                              </span>
+                            </div>
+                            <h3 className="font-display text-lg text-slate-900 leading-snug mt-0.5">
+                              {role.name}
+                            </h3>
+                            <p className="text-[11px] font-bold" style={{ color: role.badgeColor }}>
+                              {role.motto}
+                            </p>
+                          </div>
+                        </div>
+                        <p className="text-xs leading-relaxed text-slate-700">{role.summary}</p>
                       </div>
-                      <h3 className="font-display text-lg text-slate-900">{role.name}</h3>
-                      <p className="text-xs leading-relaxed text-slate-700">{role.summary}</p>
                     </div>
                   );
                 })}

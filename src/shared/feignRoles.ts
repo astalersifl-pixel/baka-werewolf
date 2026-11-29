@@ -1,5 +1,19 @@
 import { ApparentRoleId, HatId, PlayerColorId, TrueRoleId } from './feignTypes';
 
+export type RoleIconId =
+  | 'dizzy'
+  | 'search'
+  | 'eye'
+  | 'footprints'
+  | 'heart-pulse'
+  | 'shield-alert'
+  | 'triangle-alert'
+  | 'anchor'
+  | 'skull'
+  | 'theater'
+  | 'flame'
+  | 'sparkles';
+
 export interface RoleMeta {
   id: TrueRoleId;
   name: string;
@@ -11,6 +25,11 @@ export interface RoleMeta {
   canActAtNight: boolean;
   canSelfTarget?: boolean;
   badgeColor: string;
+  surfaceHex: string;
+  borderHex: string;
+  inkHex: string;
+  iconId: RoleIconId;
+  motto: string;
 }
 
 export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
@@ -23,7 +42,12 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     summary: '自分では普通の調査系役職だと思い込んでいるが、能力が壊れておりデタラメな結果を受け取ってしまう！',
     nightInstruction: '誰かの家を訪問して能力を使います（本人は正常だと思っている）。',
     canActAtNight: true,
-    badgeColor: '#F59E0B',
+    badgeColor: '#D97706',
+    surfaceHex: '#FFFBEB',
+    borderHex: '#FCD34D',
+    inkHex: '#78350F',
+    iconId: 'dizzy',
+    motto: '本人だけ気づかない迷探偵',
   },
   investigator: {
     id: 'investigator',
@@ -35,6 +59,11 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     nightInstruction: '役職の候補を調べたい家をクリックしてください。',
     canActAtNight: true,
     badgeColor: '#0284C7',
+    surfaceHex: '#F0F9FF',
+    borderHex: '#7DD3FC',
+    inkHex: '#0C4A6E',
+    iconId: 'search',
+    motto: '2択の真実を暴く',
   },
   lookout: {
     id: 'lookout',
@@ -46,6 +75,11 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     nightInstruction: '誰が訪れるか張り込みたい家をクリックしてください。',
     canActAtNight: true,
     badgeColor: '#0D9488',
+    surfaceHex: '#F0FDFA',
+    borderHex: '#5EEAD4',
+    inkHex: '#134E4A',
+    iconId: 'eye',
+    motto: '闇夜の訪問者を見逃さない',
   },
   tracker: {
     id: 'tracker',
@@ -57,6 +91,11 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     nightInstruction: '今夜の行き先を尾行したいプレイヤーの家をクリックしてください。',
     canActAtNight: true,
     badgeColor: '#059669',
+    surfaceHex: '#ECFDF5',
+    borderHex: '#6EE7B7',
+    inkHex: '#064E3B',
+    iconId: 'footprints',
+    motto: '足跡を辿り行き先を特定',
   },
   doctor: {
     id: 'doctor',
@@ -69,6 +108,11 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     canActAtNight: true,
     canSelfTarget: true,
     badgeColor: '#16A34A',
+    surfaceHex: '#F0FDF4',
+    borderHex: '#86EFAC',
+    inkHex: '#14532D',
+    iconId: 'heart-pulse',
+    motto: 'どんな夜襲も緊急治療',
   },
   police: {
     id: 'police',
@@ -80,6 +124,11 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     nightInstruction: '今夜の行動をブロックしたいプレイヤーの家をクリックしてください。',
     canActAtNight: true,
     badgeColor: '#2563EB',
+    surfaceHex: '#EFF6FF',
+    borderHex: '#93C5FD',
+    inkHex: '#1E3A8A',
+    iconId: 'shield-alert',
+    motto: '夜の不審者を職務質問',
   },
   trapper: {
     id: 'trapper',
@@ -92,6 +141,11 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     canActAtNight: true,
     canSelfTarget: true,
     badgeColor: '#CA8A04',
+    surfaceHex: '#FEFCE8',
+    borderHex: '#FDE047',
+    inkHex: '#713F12',
+    iconId: 'triangle-alert',
+    motto: '玄関に罠を張る職人',
   },
   bait: {
     id: 'bait',
@@ -103,6 +157,11 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     nightInstruction: 'パッシブ能力のため夜の訪問は不要です。',
     canActAtNight: false,
     badgeColor: '#65A30D',
+    surfaceHex: '#F7FEE7',
+    borderHex: '#BEF264',
+    inkHex: '#365314',
+    iconId: 'anchor',
+    motto: '襲ってきた者を道連れに',
   },
   killer: {
     id: 'killer',
@@ -114,6 +173,11 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     nightInstruction: '今夜排除したいプレイヤーの家をクリックしてください。',
     canActAtNight: true,
     badgeColor: '#DC2626',
+    surfaceHex: '#FEF2F2',
+    borderHex: '#FCA5A5',
+    inkHex: '#7F1D1D',
+    iconId: 'skull',
+    motto: '村に潜む冷酷な捕食者',
   },
   framer: {
     id: 'framer',
@@ -125,6 +189,11 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     nightInstruction: '偽の証拠を植え付けたい家をクリックしてください。',
     canActAtNight: true,
     badgeColor: '#EA580C',
+    surfaceHex: '#FFF7ED',
+    borderHex: '#FDBA74',
+    inkHex: '#7C2D12',
+    iconId: 'theater',
+    motto: '偽の証拠で村を撹乱',
   },
   serial_killer: {
     id: 'serial_killer',
@@ -136,6 +205,11 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     nightInstruction: '今夜襲撃したいプレイヤーの家をクリックしてください。',
     canActAtNight: true,
     badgeColor: '#9333EA',
+    surfaceHex: '#FAF5FF',
+    borderHex: '#D8B4FE',
+    inkHex: '#581C87',
+    iconId: 'flame',
+    motto: '誰にも味方しない一匹狼',
   },
   jester: {
     id: 'jester',
@@ -147,6 +221,11 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     nightInstruction: '夜の能力はありません。昼の処刑を狙いましょう。',
     canActAtNight: false,
     badgeColor: '#DB2777',
+    surfaceHex: '#FDF2F8',
+    borderHex: '#F9A8D4',
+    inkHex: '#831843',
+    iconId: 'sparkles',
+    motto: '吊られた瞬間に逆転勝利',
   },
 };
 
