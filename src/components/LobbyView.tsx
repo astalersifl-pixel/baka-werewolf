@@ -523,11 +523,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-stretch">
         <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5 sm:p-7 text-slate-900 shadow-2xl flex flex-col justify-between space-y-5">
           <div className="space-y-2">
-            <p className="text-xs font-bold text-emerald-800">
-              Feign風リアルタイムおバカ人狼 · オンライン部屋＆AIボット対戦対応
-            </p>
-            <h1 className="font-display text-2xl sm:text-3xl leading-tight text-slate-900 [text-wrap:balance]">
-              自分が「おバカ」だと気づけない！？騙し合いと勘違いの村
+            <h1 className="font-display text-3xl sm:text-4xl leading-tight text-slate-900">
+              おバカ人狼
             </h1>
             <p className="text-xs sm:text-sm leading-relaxed text-slate-600">
               夜に家々を訪問して調査・追跡・護衛・襲撃！でも「自分が正常だと思い込んでいるおバカ」が嘘の情報を流すかも…。
