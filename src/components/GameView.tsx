@@ -6,6 +6,7 @@ import {
   EyeOff,
   FileText,
   Gavel,
+  Ghost,
   MessageSquare,
   Moon,
   RotateCcw,
@@ -23,6 +24,8 @@ import {
   PrivatePlayerState,
   PublicRoomState,
 } from '../shared/feignTypes';
+import { sfx } from '../utils/sound';
+import { DeathOverlay } from './DeathOverlay';
 import { FeignAvatar } from './FeignAvatar';
 import { MemoPad, PlayerMemo } from './MemoPad';
 import { PlayerRoleDetailCard, RoleMedallion } from './RoleCard';
@@ -52,8 +55,10 @@ export const GameView: React.FC<GameViewProps> = ({
   const [showRoleBanner, setShowRoleBanner] = useState(true);
   const [selectedVoteId, setSelectedVoteId] = useState<string | 'SKIP' | null>(null);
   const [memos, setMemos] = useState<Record<string, PlayerMemo>>({});
+  const [showDeathOverlay, setShowDeathOverlay] = useState(false);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const prevAliveRef = useRef<boolean | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 250);
@@ -81,6 +86,17 @@ export const GameView: React.FC<GameViewProps> = ({
   const isHost = Boolean(me?.isHost);
   const connectedHumans = roomState.players.filter((p) => !p.isBot && p.connected);
   const readyHumansCount = connectedHumans.filter((p) => p.readyToSkip).length;
+
+  useEffect(() => {
+    if (!me) return;
+    if (prevAliveRef.current === true && me.alive === false) {
+      setShowDeathOverlay(true);
+      sfx.playEliminated(me.deathReason);
+    } else if (me.alive) {
+      setShowDeathOverlay(false);
+    }
+    prevAliveRef.current = me.alive;
+  }, [me?.alive, me?.deathReason]);
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -203,13 +219,44 @@ export const GameView: React.FC<GameViewProps> = ({
           variant="game"
         />
 
+        {/* Ghost Mode Status Banner */}
+        {me && !me.alive && roomState.phase !== 'GAME_OVER' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-400/35 bg-slate-900/90 px-4 py-2.5 text-xs text-red-100 shadow-md">
+            <div className="flex items-center gap-2 font-bold">
+              <Ghost className="h-4 w-4 text-red-400 shrink-0" />
+              <span>
+                幽霊モードで観戦中（{me.deathDay ?? roomState.day}日目に退場）
+                {privateState?.trueRole === 'insane'
+                  ? ` · 真の正体は「おバカ」（自認：${FEIGN_ROLES[privateState.apparentRole].name}）でした`
+                  : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDeathOverlay(true)}
+              className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-white/20 cursor-pointer"
+            >
+              退場演出を再表示
+            </button>
+          </div>
+        )}
+
         {/* Secret Role & Teammate Card */}
         {showRoleBanner && privateState && (
           <PlayerRoleDetailCard
-            roleId={privateState.apparentRole}
+            roleId={me?.alive ? privateState.apparentRole : privateState.trueRole}
             player={me}
             impostorTeammates={privateState.impostorTeammates}
             variant="panel"
+          />
+        )}
+
+        {me && (
+          <DeathOverlay
+            open={showDeathOverlay}
+            player={me}
+            privateState={privateState}
+            onDismiss={() => setShowDeathOverlay(false)}
           />
         )}
 

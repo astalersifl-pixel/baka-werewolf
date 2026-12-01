@@ -96,12 +96,11 @@ function randomId(prefix: string): string {
 }
 
 function generateRoomCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 4; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    const code = String(Math.floor(Math.random() * 1000)).padStart(3, '0');
+    if (!rooms.has(code)) return code;
   }
-  return rooms.has(code) ? generateRoomCode() : code;
+  return String(Math.floor(Math.random() * 1000)).padStart(3, '0');
 }
 
 function shuffle<T>(arr: T[]): T[] {
@@ -157,7 +156,7 @@ function buildPrivateState(room: Room, player: ServerPlayer): PrivatePlayerState
   return {
     myId: player.id,
     apparentRole: player.apparentRole,
-    trueRole: room.phase === 'GAME_OVER' ? player.trueRole : player.apparentRole,
+    trueRole: room.phase === 'GAME_OVER' || !player.alive ? player.trueRole : player.apparentRole,
     impostorTeammates,
     nightTargetId: player.nightTargetId,
     myVoteTargetId: player.voteTargetId,
@@ -1164,7 +1163,10 @@ wss.on('connection', (ws) => {
     }
 
     if (event.type === 'room:join') {
-      const code = event.roomCode.trim().toUpperCase();
+      const code = event.roomCode
+        .replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xfee0))
+        .replace(/\D/g, '')
+        .slice(0, 3);
       const room = rooms.get(code);
       if (!room) {
         sendError(ws, `部屋コード「${code}」が見つかりません。`);

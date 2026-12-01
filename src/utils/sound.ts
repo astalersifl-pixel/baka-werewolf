@@ -80,6 +80,25 @@ class SoundEffects {
       this.playTone(n, 0.22, 'sawtooth', 0.04, idx * 0.11);
     });
   }
+
+  playEliminated(reason?: 'KILLED' | 'EXILED' | 'BAITED') {
+    if (reason === 'BAITED') {
+      this.playTone(392, 0.12, 'sawtooth', 0.07, 0);
+      this.playTone(277.18, 0.14, 'sawtooth', 0.07, 0.11);
+      this.playTone(146.83, 0.45, 'triangle', 0.1, 0.23);
+      return;
+    }
+    if (reason === 'EXILED') {
+      this.playTone(220, 0.18, 'square', 0.06, 0);
+      this.playTone(196, 0.2, 'triangle', 0.09, 0.14);
+      this.playTone(130.81, 0.55, 'triangle', 0.1, 0.3);
+      return;
+    }
+    // KILLED
+    this.playTone(293.66, 0.18, 'sawtooth', 0.06, 0);
+    this.playTone(220, 0.22, 'sawtooth', 0.06, 0.15);
+    this.playTone(110, 0.65, 'triangle', 0.11, 0.32);
+  }
 }
 
 export const sfx = new SoundEffects();

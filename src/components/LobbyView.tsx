@@ -617,15 +617,24 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             >
               <input
                 type="text"
-                maxLength={4}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={3}
                 value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder="部屋コード"
-                className="w-28 rounded-xl border border-slate-300 bg-white px-3 py-2 text-center font-mono-num text-sm font-bold uppercase text-slate-900 focus:border-emerald-700 focus:outline-none min-h-[46px]"
+                onChange={(e) =>
+                  setJoinCode(
+                    e.target.value
+                      .replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xfee0))
+                      .replace(/\D/g, '')
+                      .slice(0, 3)
+                  )
+                }
+                placeholder="3桁数字"
+                className="w-28 rounded-xl border border-slate-300 bg-white px-3 py-2 text-center font-mono-num text-sm font-bold text-slate-900 focus:border-emerald-700 focus:outline-none min-h-[46px]"
               />
               <button
                 type="submit"
-                disabled={!joinCode.trim()}
+                disabled={joinCode.length !== 3}
                 className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-45 cursor-pointer min-h-[46px]"
               >
                 <LogIn className="h-4 w-4" />

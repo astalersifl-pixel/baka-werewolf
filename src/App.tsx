@@ -31,7 +31,7 @@ export default function App() {
 
   const initialRoomCode =
     typeof window !== 'undefined'
-      ? (new URLSearchParams(window.location.search).get('room') ?? '').toUpperCase().slice(0, 4)
+      ? (new URLSearchParams(window.location.search).get('room') ?? '').replace(/\D/g, '').slice(0, 3)
       : '';
 
   const connectSocket = useCallback(() => {
