@@ -2,8 +2,6 @@ import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import path from 'path';
-import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import { WebSocket, WebSocketServer } from 'ws';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
@@ -32,20 +30,24 @@ import {
   PLAYER_COLORS,
 } from './src/shared/feignRoles';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
+let cachedAI: GoogleGenAI | null = null;
+function getAI(): GoogleGenAI {
+  if (!cachedAI) {
+    cachedAI = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedAI;
+}
 
 interface ServerPlayer {
   id: string;
+  reconnectToken: string;
   name: string;
   color: PlayerColorId;
   hat: HatId;
@@ -53,6 +55,7 @@ interface ServerPlayer {
   isHost: boolean;
   connected: boolean;
   ws: WebSocket | null;
+  disconnectTimer: NodeJS.Timeout | null;
   alive: boolean;
   deathDay?: number;
   deathReason?: 'KILLED' | 'EXILED' | 'BAITED';
@@ -86,6 +89,7 @@ interface Room {
   timer: NodeJS.Timeout | null;
   earlyTimer: NodeJS.Timeout | null;
   botChatTimer: NodeJS.Timeout | null;
+  cleanupTimer: NodeJS.Timeout | null;
 }
 
 const rooms = new Map<string, Room>();
@@ -190,6 +194,7 @@ function broadcastRoom(room: Room) {
         state: publicState,
         privateState: buildPrivateState(room, p),
         myId: p.id,
+        reconnectToken: p.reconnectToken,
       };
       p.ws.send(JSON.stringify(payload));
     }
@@ -216,6 +221,21 @@ function clearRoomTimers(room: Room) {
     clearTimeout(room.botChatTimer);
     room.botChatTimer = null;
   }
+}
+
+function deleteRoom(room: Room) {
+  clearRoomTimers(room);
+  if (room.cleanupTimer) {
+    clearTimeout(room.cleanupTimer);
+    room.cleanupTimer = null;
+  }
+  for (const p of room.players) {
+    if (p.disconnectTimer) {
+      clearTimeout(p.disconnectTimer);
+      p.disconnectTimer = null;
+    }
+  }
+  rooms.delete(room.code);
 }
 
 function assignRoles(room: Room) {
@@ -387,7 +407,7 @@ ${bots
 - 殺し屋は人狼仲間以外の生存者を狙うこと。
 - 医者・罠師以外の役職は基本的に自分以外の家を選ぶこと。`;
 
-    const response = await ai.models.generateContent({
+    const response = await getAI().models.generateContent({
       model: 'gemini-4-hydrogen',
       contents: prompt,
       config: {
@@ -494,7 +514,7 @@ ${recentHumanMessage ? `【直前の人間プレイヤーの発言】\n${recentH
 
 各ボットにつき1文〜2文（25〜65文字）の自然な日本語チャットを作ってください。役職COや夜の結果報告、怪しい人の指摘など、Feignらしい議論をさせてください。`;
 
-    const response = await ai.models.generateContent({
+    const response = await getAI().models.generateContent({
       model: 'gemini-4-hydrogen',
       contents: prompt,
       config: {
@@ -580,7 +600,7 @@ ${recentChat}
 
 人狼は仲間に入れず怪しい村人かSKIPへ。道化師は目立たないか適当に投票。村人系は議論で怪しまれた相手か情報不足ならSKIPへ投票してください。`;
 
-    const response = await ai.models.generateContent({
+    const response = await getAI().models.generateContent({
       model: 'gemini-4-hydrogen',
       contents: prompt,
       config: {
@@ -898,18 +918,18 @@ function resolveNight(room: Room) {
   }
 
   // 6. Generate Night Logs for everyone
-  const allApparentRoles: TrueRoleId[] = [
-    'investigator',
-    'lookout',
-    'tracker',
-    'doctor',
-    'police',
-    'trapper',
-    'bait',
-    'killer',
-    'framer',
-    'insane',
-  ];
+  const poolSet = new Set<TrueRoleId>();
+  (Object.keys(room.settings.roleCounts) as TrueRoleId[]).forEach((roleId) => {
+    if ((room.settings.roleCounts[roleId] ?? 0) > 0) {
+      poolSet.add(roleId);
+    }
+  });
+  for (const pl of room.players) {
+    poolSet.add(pl.trueRole);
+  }
+  const poolRoles = Array.from(poolSet);
+  const safePool: TrueRoleId[] =
+    poolRoles.length >= 2 ? poolRoles : ['investigator', 'killer'];
 
   for (const p of alive) {
     if (deadTonight.has(p.id)) continue;
@@ -928,7 +948,7 @@ function resolveNight(room: Room) {
       const targetName = target?.name ?? '誰か';
 
       if (p.apparentRole === 'investigator') {
-        const fakePair = shuffle(allApparentRoles).slice(0, 2);
+        const fakePair = shuffle(safePool).slice(0, 2);
         p.nightLogs.push({
           day: room.day,
           text: `${targetName} の調査結果：【${FEIGN_ROLES[fakePair[0]].name}】または【${FEIGN_ROLES[fakePair[1]].name}】`,
@@ -976,9 +996,14 @@ function resolveNight(room: Room) {
     if (p.trueRole === 'investigator' && p.nightTargetId) {
       const target = room.players.find((t) => t.id === p.nightTargetId);
       if (target) {
-        const realRole: TrueRoleId = framedIds.has(target.id) ? 'killer' : target.trueRole;
-        const decoyCandidates = shuffle(allApparentRoles.filter((r) => r !== realRole));
-        const pair = shuffle([realRole, decoyCandidates[0]]);
+        const framedRole: TrueRoleId = safePool.includes('killer')
+          ? 'killer'
+          : safePool.find((r) => FEIGN_ROLES[r].faction === 'IMPOSTOR') ?? 'killer';
+        const realRole: TrueRoleId = framedIds.has(target.id) ? framedRole : target.trueRole;
+        const decoyCandidates = shuffle(safePool.filter((r) => r !== realRole));
+        const decoyRole =
+          decoyCandidates[0] ?? (realRole === 'killer' ? 'investigator' : 'killer');
+        const pair = shuffle([realRole, decoyRole]);
         p.nightLogs.push({
           day: room.day,
           text: `${target.name} の調査結果：【${FEIGN_ROLES[pair[0]].name}】または【${FEIGN_ROLES[pair[1]].name}】`,
@@ -1119,6 +1144,7 @@ wss.on('connection', (ws) => {
       const playerId = randomId('p');
       const player: ServerPlayer = {
         id: playerId,
+        reconnectToken: randomId('tok'),
         name: event.name.trim().slice(0, 12) || 'ホスト',
         color: event.color,
         hat: event.hat,
@@ -1126,6 +1152,7 @@ wss.on('connection', (ws) => {
         isHost: true,
         connected: true,
         ws,
+        disconnectTimer: null,
         alive: true,
         trueRole: 'investigator',
         apparentRole: 'investigator',
@@ -1155,9 +1182,47 @@ wss.on('connection', (ws) => {
         timer: null,
         earlyTimer: null,
         botChatTimer: null,
+        cleanupTimer: null,
       };
       rooms.set(code, room);
       socketSession.set(ws, { roomCode: code, playerId });
+      broadcastRoom(room);
+      return;
+    }
+
+    if (event.type === 'room:rejoin') {
+      const code = event.roomCode
+        .replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xfee0))
+        .replace(/\D/g, '')
+        .slice(0, 3);
+      const room = rooms.get(code);
+      const player = room?.players.find(
+        (p) => !p.isBot && p.id === event.playerId && p.reconnectToken === event.reconnectToken
+      );
+      if (!room || !player) {
+        if (ws.readyState === WebSocket.OPEN) {
+          const failPayload: ServerToClientEvent = {
+            type: 'room:rejoin_failed',
+            message: '部屋が終了したため再接続できませんでした。',
+          };
+          ws.send(JSON.stringify(failPayload));
+        }
+        return;
+      }
+
+      if (room.cleanupTimer) {
+        clearTimeout(room.cleanupTimer);
+        room.cleanupTimer = null;
+      }
+      if (player.disconnectTimer) {
+        clearTimeout(player.disconnectTimer);
+        player.disconnectTimer = null;
+      }
+      player.ws = ws;
+      player.connected = true;
+      player.voiceJoined = false;
+      player.voiceMuted = false;
+      socketSession.set(ws, { roomCode: room.code, playerId: player.id });
       broadcastRoom(room);
       return;
     }
@@ -1172,8 +1237,38 @@ wss.on('connection', (ws) => {
         sendError(ws, `部屋コード「${code}」が見つかりません。`);
         return;
       }
+
+      const trimmedName = event.name.trim().slice(0, 12);
+      const disconnectedMatch = trimmedName
+        ? room.players.find((p) => !p.isBot && !p.connected && p.name === trimmedName)
+        : undefined;
+
+      if (disconnectedMatch) {
+        if (room.cleanupTimer) {
+          clearTimeout(room.cleanupTimer);
+          room.cleanupTimer = null;
+        }
+        if (disconnectedMatch.disconnectTimer) {
+          clearTimeout(disconnectedMatch.disconnectTimer);
+          disconnectedMatch.disconnectTimer = null;
+        }
+        disconnectedMatch.ws = ws;
+        disconnectedMatch.connected = true;
+        disconnectedMatch.voiceJoined = false;
+        disconnectedMatch.voiceMuted = false;
+        socketSession.set(ws, { roomCode: code, playerId: disconnectedMatch.id });
+        broadcastRoom(room);
+        return;
+      }
+
       if (room.phase !== 'LOBBY') {
-        sendError(ws, 'この部屋はすでにゲーム進行中です。');
+        const hasDisconnected = room.players.some((p) => !p.isBot && !p.connected);
+        sendError(
+          ws,
+          hasDisconnected
+            ? 'この部屋は進行中です。再入室する場合は切断前と同じプレイヤー名を入力してください。'
+            : 'この部屋はすでにゲーム進行中です。'
+        );
         return;
       }
       if (room.players.length >= 10) {
@@ -1189,13 +1284,15 @@ wss.on('connection', (ws) => {
       const playerId = randomId('p');
       const player: ServerPlayer = {
         id: playerId,
-        name: event.name.trim().slice(0, 12) || `村人${room.players.length + 1}`,
+        reconnectToken: randomId('tok'),
+        name: trimmedName || `村人${room.players.length + 1}`,
         color: usedColors.has(event.color) ? freeColor : event.color,
         hat: event.hat,
         isBot: false,
         isHost: false,
         connected: true,
         ws,
+        disconnectTimer: null,
         alive: true,
         trueRole: 'investigator',
         apparentRole: 'investigator',
@@ -1266,6 +1363,7 @@ wss.on('connection', (ws) => {
         const hats: HatId[] = ['none', 'detective', 'cat', 'propeller', 'glasses', 'beret', 'leaf'];
         const bot: ServerPlayer = {
           id: randomId('bot'),
+          reconnectToken: '',
           name: botName,
           color: freeColor,
           hat: hats[Math.floor(Math.random() * hats.length)],
@@ -1273,6 +1371,7 @@ wss.on('connection', (ws) => {
           isHost: false,
           connected: true,
           ws: null,
+          disconnectTimer: null,
           alive: true,
           trueRole: 'investigator',
           apparentRole: 'investigator',
@@ -1306,6 +1405,12 @@ wss.on('connection', (ws) => {
         if (killerTotal < 1) {
           sendError(ws, '「殺し屋」または「連続殺人鬼」を最低1枠設定してください。');
           return;
+        }
+        for (const p of room.players) {
+          if (p.disconnectTimer) {
+            clearTimeout(p.disconnectTimer);
+            p.disconnectTimer = null;
+          }
         }
         room.day = 1;
         room.messages = [];
@@ -1479,41 +1584,105 @@ wss.on('connection', (ws) => {
         target.ws.send(JSON.stringify(relayPayload));
         break;
       }
+
+      case 'room:leave': {
+        socketSession.delete(ws);
+        if (actor.disconnectTimer) {
+          clearTimeout(actor.disconnectTimer);
+          actor.disconnectTimer = null;
+        }
+        const wasVoiceJoined = actor.voiceJoined;
+        actor.voiceJoined = false;
+        actor.voiceMuted = false;
+
+        if (room.phase === 'LOBBY') {
+          room.players = room.players.filter((p) => p.id !== actor.id);
+          const remainingHumans = room.players.filter((p) => !p.isBot);
+          if (remainingHumans.length === 0) {
+            deleteRoom(room);
+            return;
+          }
+          if (actor.isHost) {
+            remainingHumans[0].isHost = true;
+          }
+        } else {
+          actor.connected = false;
+          actor.ws = null;
+          const anyConnected = room.players.some((p) => !p.isBot && p.connected);
+          if (!anyConnected) {
+            deleteRoom(room);
+            return;
+          }
+        }
+
+        if (wasVoiceJoined) {
+          const leavePayload: ServerToClientEvent = {
+            type: 'voice:peer_left',
+            peerId: actor.id,
+          };
+          const rawLeave = JSON.stringify(leavePayload);
+          for (const p of room.players) {
+            if (p.id !== actor.id && p.ws && p.ws.readyState === WebSocket.OPEN) {
+              p.ws.send(rawLeave);
+            }
+          }
+        }
+
+        broadcastRoom(room);
+        break;
+      }
     }
   });
 
   ws.on('close', () => {
     const session = socketSession.get(ws);
     if (!session) return;
+    socketSession.delete(ws);
     const room = rooms.get(session.roomCode);
     if (!room) return;
 
     const leaving = room.players.find((p) => p.id === session.playerId);
     if (!leaving) return;
+    // Ignore stale close events after the player has already reconnected with a newer socket
+    if (leaving.ws && leaving.ws !== ws) return;
 
     const wasVoiceJoined = leaving.voiceJoined;
     leaving.voiceJoined = false;
     leaving.voiceMuted = false;
+    leaving.connected = false;
+    leaving.ws = null;
 
     if (room.phase === 'LOBBY') {
-      room.players = room.players.filter((p) => p.id !== leaving.id);
-      const remainingHumans = room.players.filter((p) => !p.isBot);
-      if (remainingHumans.length === 0) {
-        clearRoomTimers(room);
-        rooms.delete(room.code);
-        return;
+      if (leaving.disconnectTimer) {
+        clearTimeout(leaving.disconnectTimer);
       }
-      if (leaving.isHost) {
-        remainingHumans[0].isHost = true;
-      }
+      leaving.disconnectTimer = setTimeout(() => {
+        leaving.disconnectTimer = null;
+        const currentRoom = rooms.get(room.code);
+        if (!currentRoom || currentRoom.phase !== 'LOBBY' || leaving.connected) return;
+        currentRoom.players = currentRoom.players.filter((p) => p.id !== leaving.id);
+        const remainingHumans = currentRoom.players.filter((p) => !p.isBot);
+        if (remainingHumans.length === 0) {
+          deleteRoom(currentRoom);
+          return;
+        }
+        if (leaving.isHost) {
+          remainingHumans[0].isHost = true;
+        }
+        broadcastRoom(currentRoom);
+      }, 25000);
     } else {
-      leaving.connected = false;
-      leaving.ws = null;
       const anyConnected = room.players.some((p) => !p.isBot && p.connected);
-      if (!anyConnected) {
-        clearRoomTimers(room);
-        rooms.delete(room.code);
-        return;
+      if (!anyConnected && !room.cleanupTimer) {
+        room.cleanupTimer = setTimeout(() => {
+          const currentRoom = rooms.get(room.code);
+          if (!currentRoom) return;
+          currentRoom.cleanupTimer = null;
+          const stillAnyConnected = currentRoom.players.some((p) => !p.isBot && p.connected);
+          if (!stillAnyConnected) {
+            deleteRoom(currentRoom);
+          }
+        }, 120000);
       }
     }
 
@@ -1534,6 +1703,18 @@ wss.on('connection', (ws) => {
   });
 });
 
+const wsHeartbeatInterval = setInterval(() => {
+  wss.clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN) {
+      client.ping();
+    }
+  });
+}, 25000);
+
+wss.on('close', () => {
+  clearInterval(wsHeartbeatInterval);
+});
+
 async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
 
@@ -1542,13 +1723,14 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
+    const distPath = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
@@ -1556,7 +1738,7 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Feign-style Obaka Jinro server running on http://localhost:${PORT}`);
+    console.log(`Feign-style Obaka Jinro server running on http://0.0.0.0:${PORT}`);
   });
 }
 
