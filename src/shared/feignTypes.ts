@@ -138,6 +138,8 @@ export interface VoiceSignalPayload {
 export type ClientToServerEvent =
   | { type: 'room:create'; name: string; color: PlayerColorId; hat: HatId }
   | { type: 'room:join'; roomCode: string; name: string; color: PlayerColorId; hat: HatId }
+  | { type: 'room:rejoin'; roomCode: string; playerId: string; reconnectToken: string }
+  | { type: 'room:leave' }
   | { type: 'lobby:update_profile'; color: PlayerColorId; hat: HatId; name?: string }
   | { type: 'lobby:update_settings'; settings: Partial<RoomSettings> }
   | { type: 'lobby:add_bot' }
@@ -154,7 +156,14 @@ export type ClientToServerEvent =
   | { type: 'voice:signal'; targetId: string; signal: VoiceSignalPayload };
 
 export type ServerToClientEvent =
-  | { type: 'room:state'; state: PublicRoomState; privateState: PrivatePlayerState | null; myId: string }
+  | {
+      type: 'room:state';
+      state: PublicRoomState;
+      privateState: PrivatePlayerState | null;
+      myId: string;
+      reconnectToken?: string;
+    }
   | { type: 'room:error'; message: string }
+  | { type: 'room:rejoin_failed'; message: string }
   | { type: 'voice:signal'; fromId: string; signal: VoiceSignalPayload }
   | { type: 'voice:peer_left'; peerId: string };
