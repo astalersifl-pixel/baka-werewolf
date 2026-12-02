@@ -1,8 +1,16 @@
-import { ApparentRoleId, HatId, PlayerColorId, TrueRoleId } from './feignTypes';
+import {
+  ApparentRoleId,
+  FlexibleFactionRoleId,
+  HatId,
+  PlayerColorId,
+  RoleFactionSetting,
+  TrueRoleId,
+} from './feignTypes';
 
 export type RoleIconId =
   | 'dizzy'
   | 'search'
+  | 'megaphone'
   | 'eye'
   | 'footprints'
   | 'heart-pulse'
@@ -11,7 +19,11 @@ export type RoleIconId =
   | 'anchor'
   | 'skull'
   | 'theater'
+  | 'spray-can'
   | 'flame'
+  | 'bomb'
+  | 'hand'
+  | 'shield-check'
   | 'sparkles';
 
 export interface RoleMeta {
@@ -24,6 +36,8 @@ export interface RoleMeta {
   nightInstruction: string;
   canActAtNight: boolean;
   canSelfTarget?: boolean;
+  selfOnly?: boolean;
+  maxUses?: number;
   badgeColor: string;
   surfaceHex: string;
   borderHex: string;
@@ -64,6 +78,23 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     inkHex: '#0C4A6E',
     iconId: 'search',
     motto: '2択の真実を暴く',
+  },
+  snitch: {
+    id: 'snitch',
+    name: 'スニッチ（密告者）',
+    shortLabel: 'スニッチ',
+    faction: 'INNOCENT',
+    factionLabel: '無実陣営',
+    summary: '夜に1人の家を密告調査し、2択ではなく「正確な1つの役職名」を見抜く！（1試合2回まで）',
+    nightInstruction: '正体をピンポイントで見抜きたい家をクリックしてください（残り回数消費）。',
+    canActAtNight: true,
+    maxUses: 2,
+    badgeColor: '#0891B2',
+    surfaceHex: '#ECFEFF',
+    borderHex: '#67E8F9',
+    inkHex: '#164E63',
+    iconId: 'megaphone',
+    motto: '確かな密告で一点透視',
   },
   lookout: {
     id: 'lookout',
@@ -185,7 +216,7 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     shortLabel: '偽装屋',
     faction: 'IMPOSTOR',
     factionLabel: '人狼陣営',
-    summary: '夜に誰かの家へ偽の証拠を仕込み、調査員に「人狼系」と誤認させる。',
+    summary: '夜に誰かの家へ偽の証拠を仕込み、調査員やスニッチに「人狼系」と誤認させる。',
     nightInstruction: '偽の証拠を植え付けたい家をクリックしてください。',
     canActAtNight: true,
     badgeColor: '#EA580C',
@@ -194,6 +225,22 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     inkHex: '#7C2D12',
     iconId: 'theater',
     motto: '偽の証拠で村を撹乱',
+  },
+  cleaner: {
+    id: 'cleaner',
+    name: 'クリーナー（掃除屋）',
+    shortLabel: '掃除屋',
+    faction: 'IMPOSTOR',
+    factionLabel: '人狼陣営',
+    summary: '夜に指定した家が倒れたとき、現場を掃除して翌朝の「正体公開」を完全に隠す！',
+    nightInstruction: '今夜倒れそうなプレイヤーの家をクリックして掃除準備します。',
+    canActAtNight: true,
+    badgeColor: '#B91C1C',
+    surfaceHex: '#FEF2F2',
+    borderHex: '#FCA5A5',
+    inkHex: '#7F1D1D',
+    iconId: 'spray-can',
+    motto: '証拠も正体も綺麗に消す',
   },
   serial_killer: {
     id: 'serial_killer',
@@ -210,6 +257,58 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     inkHex: '#581C87',
     iconId: 'flame',
     motto: '誰にも味方しない一匹狼',
+  },
+  bomber: {
+    id: 'bomber',
+    name: 'ボマー（爆弾魔）',
+    shortLabel: '爆弾魔',
+    faction: 'NEUTRAL',
+    factionLabel: '中立陣営',
+    summary: '他人の家に爆弾を仕掛け、自分の家を選ぶと仕掛けた全爆弾を一斉起爆！最後の1人になれば単独勝利！',
+    nightInstruction: '他人の家＝爆弾を設置 ／ 自分の家＝設置済みの爆弾を一斉起爆！',
+    canActAtNight: true,
+    canSelfTarget: true,
+    badgeColor: '#D97706',
+    surfaceHex: '#FFFBEB',
+    borderHex: '#FCD34D',
+    inkHex: '#78350F',
+    iconId: 'bomb',
+    motto: 'まとめて吹っ飛ばす爆破狂',
+  },
+  thief: {
+    id: 'thief',
+    name: 'シーフ（泥棒）',
+    shortLabel: '泥棒',
+    faction: 'NEUTRAL',
+    factionLabel: '中立陣営',
+    summary: '夜に1人を襲って倒し、その相手の役職と陣営をそっくり奪い取って変身する！',
+    nightInstruction: '倒して役職を奪いたいプレイヤーの家をクリックしてください。',
+    canActAtNight: true,
+    badgeColor: '#4F46E5',
+    surfaceHex: '#EEF2FF',
+    borderHex: '#A5B4FC',
+    inkHex: '#312E81',
+    iconId: 'hand',
+    motto: '狙った役職を丸ごと強奪',
+  },
+  survivor: {
+    id: 'survivor',
+    name: 'サバイバー',
+    shortLabel: 'サバイバー',
+    faction: 'NEUTRAL',
+    factionLabel: '中立陣営',
+    summary: 'どの陣営が勝ってもゲーム終了時に生存していれば勝利！夜に自分の家で3回まで防弾ベストを使える。',
+    nightInstruction: '自分の家をクリックすると今夜だけ襲撃・爆発を防ぐベストを着用します。',
+    canActAtNight: true,
+    canSelfTarget: true,
+    selfOnly: true,
+    maxUses: 3,
+    badgeColor: '#0F766E',
+    surfaceHex: '#F0FDFA',
+    borderHex: '#5EEAD4',
+    inkHex: '#134E4A',
+    iconId: 'shield-check',
+    motto: '誰が勝っても生き残れば勝ち',
   },
   jester: {
     id: 'jester',
@@ -231,6 +330,7 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
 
 export const INSANE_DISGUISE_POOL: ApparentRoleId[] = [
   'investigator',
+  'snitch',
   'lookout',
   'tracker',
   'doctor',
@@ -282,6 +382,7 @@ export const MEMO_TAG_OPTIONS: Array<{ id: string; label: string; color: string 
   { id: 'none', label: '未メモ', color: '#E2E8F0' },
   { id: 'clear', label: '確定シロ', color: '#BBF7D0' },
   { id: 'investigator', label: '調査員CO', color: '#BAE6FD' },
+  { id: 'snitch', label: 'スニッチCO', color: '#A5F3FC' },
   { id: 'lookout', label: '監視者CO', color: '#99F6E4' },
   { id: 'tracker', label: '追跡者CO', color: '#A7F3D0' },
   { id: 'doctor', label: '医者CO', color: '#DCFCE7' },
@@ -291,9 +392,38 @@ export const MEMO_TAG_OPTIONS: Array<{ id: string; label: string; color: string 
   { id: 'suspect', label: '人狼・クロ疑い', color: '#FECACA' },
 ];
 
+export const FLEXIBLE_FACTION_ROLE_IDS: FlexibleFactionRoleId[] = [
+  'snitch',
+  'police',
+  'trapper',
+  'lookout',
+  'investigator',
+  'tracker',
+];
+
+export function isFlexibleFactionRole(roleId: TrueRoleId): roleId is FlexibleFactionRoleId {
+  return (FLEXIBLE_FACTION_ROLE_IDS as readonly string[]).includes(roleId);
+}
+
+export const DEFAULT_ROLE_FACTIONS: Record<FlexibleFactionRoleId, RoleFactionSetting> = {
+  snitch: 'INNOCENT',
+  police: 'INNOCENT',
+  trapper: 'INNOCENT',
+  lookout: 'INNOCENT',
+  investigator: 'INNOCENT',
+  tracker: 'INNOCENT',
+};
+
+export const ROLE_FACTION_SETTING_LABELS: Record<RoleFactionSetting, string> = {
+  INNOCENT: '無実',
+  IMPOSTOR: '人狼',
+  RANDOM: 'ランダム',
+};
+
 export const DEFAULT_ROLE_COUNTS: Record<TrueRoleId, number> = {
   insane: 1,
   investigator: 1,
+  snitch: 0,
   lookout: 1,
   tracker: 1,
   doctor: 1,
@@ -302,7 +432,11 @@ export const DEFAULT_ROLE_COUNTS: Record<TrueRoleId, number> = {
   bait: 0,
   killer: 1,
   framer: 0,
+  cleaner: 0,
   serial_killer: 0,
+  bomber: 0,
+  thief: 0,
+  survivor: 0,
   jester: 1,
 };
 
@@ -317,6 +451,7 @@ export const ROLE_PRESETS: Array<{
     counts: {
       insane: 1,
       investigator: 1,
+      snitch: 0,
       lookout: 1,
       tracker: 1,
       doctor: 1,
@@ -325,8 +460,35 @@ export const ROLE_PRESETS: Array<{
       bait: 0,
       killer: 1,
       framer: 0,
+      cleaner: 0,
       serial_killer: 0,
+      bomber: 0,
+      thief: 0,
+      survivor: 0,
       jester: 1,
+    },
+  },
+  {
+    id: 'feign_full',
+    label: 'Feign新役職入り',
+    counts: {
+      insane: 1,
+      investigator: 1,
+      snitch: 1,
+      lookout: 1,
+      tracker: 0,
+      doctor: 1,
+      police: 0,
+      trapper: 0,
+      bait: 0,
+      killer: 1,
+      framer: 0,
+      cleaner: 1,
+      serial_killer: 0,
+      bomber: 1,
+      thief: 1,
+      survivor: 1,
+      jester: 0,
     },
   },
   {
@@ -334,7 +496,8 @@ export const ROLE_PRESETS: Array<{
     label: 'おバカ増量カオス',
     counts: {
       insane: 2,
-      investigator: 2,
+      investigator: 1,
+      snitch: 1,
       lookout: 1,
       tracker: 1,
       doctor: 1,
@@ -343,7 +506,11 @@ export const ROLE_PRESETS: Array<{
       bait: 1,
       killer: 1,
       framer: 1,
+      cleaner: 0,
       serial_killer: 1,
+      bomber: 0,
+      thief: 0,
+      survivor: 1,
       jester: 1,
     },
   },
@@ -353,15 +520,20 @@ export const ROLE_PRESETS: Array<{
     counts: {
       insane: 1,
       investigator: 1,
+      snitch: 1,
       lookout: 1,
       tracker: 1,
       doctor: 1,
       police: 1,
       trapper: 1,
       bait: 1,
-      killer: 2,
+      killer: 1,
       framer: 1,
+      cleaner: 1,
       serial_killer: 0,
+      bomber: 0,
+      thief: 0,
+      survivor: 0,
       jester: 0,
     },
   },

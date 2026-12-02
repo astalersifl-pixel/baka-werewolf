@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, Sparkles, X } from 'lucide-react';
-import { FEIGN_ROLES } from '../shared/feignRoles';
+import {
+  FEIGN_ROLES,
+  isFlexibleFactionRole,
+  ROLE_FACTION_SETTING_LABELS,
+} from '../shared/feignRoles';
 import { Faction, RoomSettings, TrueRoleId } from '../shared/feignTypes';
 import { RoleMedallion } from './RoleCard';
 
@@ -87,7 +91,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            全12役職図鑑
+            全{Object.keys(FEIGN_ROLES).length}役職図鑑
           </button>
         </div>
 
@@ -125,19 +129,27 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                 <ul className="space-y-2 text-xs leading-relaxed text-slate-700">
                   <li>
                     <strong className="text-emerald-800">無実陣営（＋おバカ）：</strong>{' '}
-                    すべての人狼陣営（殺し屋・偽装屋）と連続殺人鬼を追放・排除すると勝利。
+                    すべての人狼陣営（殺し屋・偽装屋・掃除屋）と危険な中立役職（連続殺人鬼・ボマー・シーフ）を追放・排除すると勝利。
                   </li>
                   <li>
-                    <strong className="text-red-700">人狼陣営（殺し屋・偽装屋）：</strong>{' '}
-                    連続殺人鬼がいない状態で、人狼側の生存人数が無実側以上になると勝利。
+                    <strong className="text-red-700">人狼陣営（殺し屋・偽装屋・掃除屋）：</strong>{' '}
+                    中立キラーがいない状態で、人狼側の生存人数が無実側以上になると勝利。
                   </li>
                   <li>
-                    <strong className="text-purple-700">連続殺人鬼（中立）：</strong>{' '}
-                    人狼が全滅し、生存者が残り2人以下まで生き残ると単独勝利。
+                    <strong className="text-purple-700">連続殺人鬼・ボマー（中立）：</strong>{' '}
+                    人狼や他の中立キラーが全滅し、最後まで生き残ると単独勝利。
+                  </li>
+                  <li>
+                    <strong className="text-teal-700">サバイバー / シーフ（中立）：</strong>{' '}
+                    サバイバーは終了時に生存していれば追加勝利！シーフは狙った相手の役職・陣営を奪い取ります。
                   </li>
                   <li>
                     <strong className="text-pink-700">道化師 / てるてる（中立）：</strong>{' '}
                     昼の投票で自分が追放された瞬間に単独勝利！
+                  </li>
+                  <li>
+                    <strong className="text-slate-900">陣営カスタム（6役職）：</strong>{' '}
+                    スニッチ・警察・罠師・監視者・調査員・追跡者は、設定画面から「無実」「人狼」「ランダム」を切り替えられます。
                   </li>
                 </ul>
               </div>
@@ -153,19 +165,47 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                       .filter((id) => (roomSettings.roleCounts[id] ?? 0) > 0)
                       .map((id) => {
                         const r = FEIGN_ROLES[id];
+                        const fSetting = isFlexibleFactionRole(id)
+                          ? roomSettings.roleFactions?.[id] ?? 'INNOCENT'
+                          : null;
+                        const chipSurface =
+                          fSetting === 'IMPOSTOR'
+                            ? '#FEF2F2'
+                            : fSetting === 'RANDOM'
+                            ? '#FAF5FF'
+                            : r.surfaceHex;
+                        const chipBorder =
+                          fSetting === 'IMPOSTOR'
+                            ? '#FCA5A5'
+                            : fSetting === 'RANDOM'
+                            ? '#D8B4FE'
+                            : r.borderHex;
+                        const chipInk =
+                          fSetting === 'IMPOSTOR'
+                            ? '#7F1D1D'
+                            : fSetting === 'RANDOM'
+                            ? '#6B21A8'
+                            : r.inkHex;
                         return (
                           <div
                             key={id}
                             className="inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 font-bold"
                             style={{
-                              backgroundColor: r.surfaceHex,
-                              borderColor: r.borderHex,
-                              color: r.inkHex,
+                              backgroundColor: chipSurface,
+                              borderColor: chipBorder,
+                              color: chipInk,
                             }}
                           >
-                            <RoleMedallion roleId={id} size="sm" />
+                            <RoleMedallion
+                              roleId={id}
+                              faction={fSetting === 'IMPOSTOR' ? 'IMPOSTOR' : undefined}
+                              size="sm"
+                            />
                             <span>
                               {r.name} ×{roomSettings.roleCounts[id]}
+                              {fSetting && fSetting !== 'INNOCENT'
+                                ? `（${ROLE_FACTION_SETTING_LABELS[fSetting]}）`
+                                : ''}
                             </span>
                           </div>
                         );
@@ -203,25 +243,59 @@ export const RulesModal: React.FC<RulesModalProps> = ({
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 {rolesList.map((role) => {
                   const roomQty = roomSettings?.roleCounts[role.id];
+                  const fSetting =
+                    roomSettings && isFlexibleFactionRole(role.id)
+                      ? roomSettings.roleFactions?.[role.id] ?? 'INNOCENT'
+                      : null;
+                  const cardSurface =
+                    fSetting === 'IMPOSTOR'
+                      ? '#FEF2F2'
+                      : fSetting === 'RANDOM'
+                      ? '#FAF5FF'
+                      : role.surfaceHex;
+                  const cardBorder =
+                    fSetting === 'IMPOSTOR'
+                      ? '#FCA5A5'
+                      : fSetting === 'RANDOM'
+                      ? '#D8B4FE'
+                      : role.borderHex;
+                  const cardBadge = fSetting === 'IMPOSTOR' ? '#DC2626' : role.badgeColor;
+                  const cardInk =
+                    fSetting === 'IMPOSTOR'
+                      ? '#7F1D1D'
+                      : fSetting === 'RANDOM'
+                      ? '#6B21A8'
+                      : role.inkHex;
+                  const factionDisplay =
+                    fSetting === 'IMPOSTOR'
+                      ? '人狼陣営（設定）'
+                      : fSetting === 'RANDOM'
+                      ? '無実 / 人狼 ランダム'
+                      : role.factionLabel;
+
                   return (
                     <div
                       key={role.id}
                       className="overflow-hidden rounded-xl border shadow-xs"
                       style={{
-                        backgroundColor: role.surfaceHex,
-                        borderColor: role.borderHex,
+                        backgroundColor: cardSurface,
+                        borderColor: cardBorder,
                       }}
                     >
-                      <div className="h-1 w-full" style={{ backgroundColor: role.badgeColor }} />
+                      <div className="h-1 w-full" style={{ backgroundColor: cardBadge }} />
                       <div className="p-4 space-y-2">
                         <div className="flex items-start gap-3">
-                          <RoleMedallion roleId={role.id} size="md" />
+                          <RoleMedallion
+                            roleId={role.id}
+                            faction={fSetting === 'IMPOSTOR' ? 'IMPOSTOR' : undefined}
+                            size="md"
+                          />
                           <div className="min-w-0 flex-1">
                             <div
                               className="flex items-center justify-between gap-2 text-[11px] font-bold"
-                              style={{ color: role.inkHex }}
+                              style={{ color: cardInk }}
                             >
-                              <span>{role.factionLabel}</span>
+                              <span>{factionDisplay}</span>
                               <span className="font-mono-num">
                                 {roomSettings
                                   ? `この部屋: ${roomQty ?? 0}枠`

@@ -158,7 +158,11 @@ export const DeathOverlay: React.FC<DeathOverlayProps> = ({
                   borderColor: config.borderHex,
                 }}
               >
-                <RoleMedallion roleId={trueRole} size="md" />
+                <RoleMedallion
+                  roleId={trueRole}
+                  faction={privateState?.myFaction}
+                  size="md"
+                />
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold text-slate-500">あなたの真の正体</p>
                   {isInsane ? (
@@ -169,7 +173,10 @@ export const DeathOverlay: React.FC<DeathOverlayProps> = ({
                     <p className="text-sm font-bold text-slate-900">
                       {FEIGN_ROLES[trueRole].name} ·{' '}
                       <span className="text-xs text-slate-600">
-                        {FEIGN_ROLES[trueRole].factionLabel}
+                        {privateState?.myFaction === 'IMPOSTOR' &&
+                        FEIGN_ROLES[trueRole].faction !== 'IMPOSTOR'
+                          ? '人狼陣営（裏切り）'
+                          : FEIGN_ROLES[trueRole].factionLabel}
                       </span>
                     </p>
                   )}

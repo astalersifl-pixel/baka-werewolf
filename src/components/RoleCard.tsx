@@ -2,19 +2,24 @@ import React from 'react';
 import {
   AlertTriangle,
   Anchor,
+  Bomb,
   Drama,
   Eye,
   Flame,
   Footprints,
+  Hand,
   HeartPulse,
   HelpCircle,
+  Megaphone,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Skull,
   Sparkles,
+  SprayCan,
 } from 'lucide-react';
 import { FEIGN_ROLES, PLAYER_COLORS, RoleIconId } from '../shared/feignRoles';
-import { PublicPlayer, TrueRoleId } from '../shared/feignTypes';
+import { Faction, PublicPlayer, TrueRoleId } from '../shared/feignTypes';
 import { FeignAvatar } from './FeignAvatar';
 
 export const RoleIcon: React.FC<{
@@ -28,6 +33,8 @@ export const RoleIcon: React.FC<{
       return <HelpCircle {...props} />;
     case 'search':
       return <Search {...props} />;
+    case 'megaphone':
+      return <Megaphone {...props} />;
     case 'eye':
       return <Eye {...props} />;
     case 'footprints':
@@ -44,8 +51,16 @@ export const RoleIcon: React.FC<{
       return <Skull {...props} />;
     case 'theater':
       return <Drama {...props} />;
+    case 'spray-can':
+      return <SprayCan {...props} />;
     case 'flame':
       return <Flame {...props} />;
+    case 'bomb':
+      return <Bomb {...props} />;
+    case 'hand':
+      return <Hand {...props} />;
+    case 'shield-check':
+      return <ShieldCheck {...props} />;
     case 'sparkles':
       return <Sparkles {...props} />;
   }
@@ -53,9 +68,14 @@ export const RoleIcon: React.FC<{
 
 export const RoleMedallion: React.FC<{
   roleId: TrueRoleId;
+  faction?: Faction;
   size?: 'sm' | 'md' | 'lg';
-}> = ({ roleId, size = 'md' }) => {
+}> = ({ roleId, faction, size = 'md' }) => {
   const role = FEIGN_ROLES[roleId];
+  const isCustomImpostor = faction === 'IMPOSTOR' && role.faction !== 'IMPOSTOR';
+  const surfaceHex = isCustomImpostor ? '#FEF2F2' : role.surfaceHex;
+  const borderHex = isCustomImpostor ? '#FCA5A5' : role.borderHex;
+  const badgeColor = isCustomImpostor ? '#DC2626' : role.badgeColor;
   const dims =
     size === 'sm'
       ? 'h-8 w-8 rounded-lg'
@@ -69,19 +89,22 @@ export const RoleMedallion: React.FC<{
     <div
       className={`relative flex shrink-0 items-center justify-center border shadow-xs ${dims}`}
       style={{
-        backgroundColor: role.surfaceHex,
-        borderColor: role.borderHex,
+        backgroundColor: surfaceHex,
+        borderColor: borderHex,
       }}
     >
-      <RoleIcon iconId={role.iconId} className={iconDims} color={role.badgeColor} />
+      <RoleIcon iconId={role.iconId} className={iconDims} color={badgeColor} />
     </div>
   );
 };
 
 interface PlayerRoleDetailCardProps {
   roleId: TrueRoleId;
+  faction?: Faction;
   player?: PublicPlayer | null;
   impostorTeammates?: Array<{ id: string; name: string }>;
+  abilityUsesLeft?: number;
+  bombedCount?: number;
   variant?: 'panel' | 'reveal';
   readyToContinue?: boolean;
   readyHumanCount?: number;
@@ -93,8 +116,11 @@ interface PlayerRoleDetailCardProps {
 
 export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
   roleId,
+  faction,
   player,
   impostorTeammates = [],
+  abilityUsesLeft,
+  bombedCount = 0,
   variant = 'panel',
   readyToContinue = false,
   readyHumanCount = 0,
@@ -104,6 +130,12 @@ export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
   onHostForceNext,
 }) => {
   const role = FEIGN_ROLES[roleId];
+  const isCustomImpostor = faction === 'IMPOSTOR' && role.faction !== 'IMPOSTOR';
+  const badgeColor = isCustomImpostor ? '#DC2626' : role.badgeColor;
+  const surfaceHex = isCustomImpostor ? '#FEF2F2' : role.surfaceHex;
+  const borderHex = isCustomImpostor ? '#FCA5A5' : role.borderHex;
+  const inkHex = isCustomImpostor ? '#7F1D1D' : role.inkHex;
+  const factionLabel = isCustomImpostor ? '人狼陣営（裏切り）' : role.factionLabel;
   const colorMeta = player ? PLAYER_COLORS[player.color] : null;
 
   if (variant === 'reveal') {
@@ -111,15 +143,15 @@ export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
       <div
         className="mx-auto max-w-md overflow-hidden rounded-2xl border-2 shadow-2xl"
         style={{
-          backgroundColor: role.surfaceHex,
-          borderColor: role.badgeColor,
+          backgroundColor: surfaceHex,
+          borderColor: badgeColor,
         }}
       >
         <div
           className="flex items-center justify-between px-5 py-2.5 text-xs font-bold text-white"
-          style={{ backgroundColor: role.badgeColor }}
+          style={{ backgroundColor: badgeColor }}
         >
-          <span>{role.factionLabel}</span>
+          <span>{factionLabel}</span>
           <span>{role.canActAtNight ? '夜訪問あり' : 'パッシブ / 昼専用'}</span>
         </div>
 
@@ -127,14 +159,14 @@ export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
           <div className="flex justify-center">
             <div
               className="relative flex h-24 w-24 items-center justify-center rounded-2xl border-2 bg-white shadow-md"
-              style={{ borderColor: role.borderHex }}
+              style={{ borderColor: borderHex }}
             >
-              <RoleIcon iconId={role.iconId} className="h-12 w-12" color={role.badgeColor} />
+              <RoleIcon iconId={role.iconId} className="h-12 w-12" color={badgeColor} />
             </div>
           </div>
 
           <div className="space-y-1">
-            <p className="text-xs font-bold" style={{ color: role.badgeColor }}>
+            <p className="text-xs font-bold" style={{ color: badgeColor }}>
               {role.motto}
             </p>
             <h2 className="font-display text-3xl text-slate-900">{role.name}</h2>
@@ -142,10 +174,10 @@ export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
 
           <div
             className="rounded-xl border bg-white/90 p-4 text-left text-sm leading-relaxed text-slate-700"
-            style={{ borderColor: role.borderHex }}
+            style={{ borderColor: borderHex }}
           >
             <p>{role.summary}</p>
-            <p className="mt-2 text-xs font-bold" style={{ color: role.inkHex }}>
+            <p className="mt-2 text-xs font-bold" style={{ color: inkHex }}>
               夜行動：{role.nightInstruction}
             </p>
           </div>
@@ -194,18 +226,18 @@ export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
     <div
       className="overflow-hidden rounded-2xl border shadow-lg transition-colors"
       style={{
-        backgroundColor: role.surfaceHex,
-        borderColor: role.borderHex,
+        backgroundColor: surfaceHex,
+        borderColor: borderHex,
       }}
     >
       {/* Top color bar accent */}
-      <div className="h-1.5 w-full" style={{ backgroundColor: role.badgeColor }} />
+      <div className="h-1.5 w-full" style={{ backgroundColor: badgeColor }} />
 
       <div className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         {/* Left: Player identity + Rich Role Emblem */}
         <div className="flex items-start sm:items-center gap-4">
           <div className="relative shrink-0">
-            <RoleMedallion roleId={roleId} size="lg" />
+            <RoleMedallion roleId={roleId} faction={faction} size="lg" />
             {player && (
               <div className="absolute -bottom-2 -right-2 rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
                 <FeignAvatar color={player.color} hat={player.hat} alive={player.alive} size={30} />
@@ -214,8 +246,8 @@ export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
           </div>
 
           <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold" style={{ color: role.inkHex }}>
-              <span>{role.factionLabel}</span>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold" style={{ color: inkHex }}>
+              <span>{factionLabel}</span>
               <span aria-hidden="true">·</span>
               <span>{role.canActAtNight ? '夜訪問あり' : 'パッシブ'}</span>
               {player && colorMeta && (
@@ -230,7 +262,7 @@ export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
 
             <div className="flex flex-wrap items-baseline gap-2.5">
               <h2 className="font-display text-xl sm:text-2xl text-slate-900">{role.name}</h2>
-              <span className="text-xs font-bold" style={{ color: role.badgeColor }}>
+              <span className="text-xs font-bold" style={{ color: badgeColor }}>
                 — {role.motto}
               </span>
             </div>
@@ -245,9 +277,21 @@ export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
         <div className="flex flex-col gap-2 md:max-w-xs shrink-0">
           <div
             className="rounded-xl border bg-white/90 px-3.5 py-2.5 text-xs leading-relaxed"
-            style={{ borderColor: role.borderHex, color: role.inkHex }}
+            style={{ borderColor: borderHex, color: inkHex }}
           >
-            <span className="font-bold block mb-0.5">夜の行動</span>
+            <div className="flex items-center justify-between gap-2 mb-0.5">
+              <span className="font-bold">夜の行動</span>
+              {abilityUsesLeft !== undefined && (
+                <span className="font-mono-num text-[11px] font-bold">
+                  残り {abilityUsesLeft}回
+                </span>
+              )}
+              {roleId === 'bomber' && (
+                <span className="font-mono-num text-[11px] font-bold">
+                  設置中 {bombedCount}軒
+                </span>
+              )}
+            </div>
             <span className="text-slate-700">{role.nightInstruction}</span>
           </div>
 

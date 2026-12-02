@@ -257,7 +257,9 @@ export default function App() {
   };
 
   const inRoom = Boolean(roomState);
-  const inMatch = Boolean(roomState && roomState.phase !== 'LOBBY');
+  const inMatch = Boolean(
+    roomState && roomState.phase !== 'LOBBY' && roomState.phase !== 'ROLE_SETUP'
+  );
 
   return (
     <div className="min-h-screen felt-table-day text-slate-900">

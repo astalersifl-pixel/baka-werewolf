@@ -20,18 +20,18 @@ export const TopNav: React.FC<TopNavProps> = ({
 }) => {
   return (
     <header className="sticky top-0 z-30 border-b border-white/10 bg-[#08241B]/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 sm:gap-6 px-3 py-2.5 sm:px-6 sm:py-3">
         {/* Zone 1: Single text element wordmark */}
         <button
           type="button"
           onClick={inRoom ? onRequestLeave : () => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          className="font-display text-xl tracking-tight text-amber-300 whitespace-nowrap shrink-0 cursor-pointer hover:text-amber-200 transition-colors rounded"
+          className="font-display text-base sm:text-xl tracking-tight text-amber-300 whitespace-nowrap shrink-0 cursor-pointer hover:text-amber-200 transition-colors rounded"
         >
           おバカ人狼
         </button>
 
         {/* Zone 2: Clean single-line links available at all times */}
-        <nav className="flex items-center gap-5 text-sm font-medium text-emerald-100/90">
+        <nav className="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm font-medium text-emerald-100/90 min-w-0">
           <button
             type="button"
             onClick={onOpenRules}
@@ -57,12 +57,12 @@ export const TopNav: React.FC<TopNavProps> = ({
         </nav>
 
         {/* Zone 3: 1 primary action */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {inRoom ? (
             <button
               type="button"
               onClick={onRequestLeave}
-              className="rounded-lg border border-white/20 bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+              className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 sm:px-4 sm:py-2 text-[11px] sm:text-xs font-bold text-white hover:bg-white/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[40px]"
             >
               部屋を出る
             </button>
@@ -70,10 +70,14 @@ export const TopNav: React.FC<TopNavProps> = ({
             <button
               type="button"
               onClick={onToggleSound}
-              className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+              className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg bg-amber-400 px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-bold text-slate-950 hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] sm:min-h-[40px]"
             >
-              {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-              <span>{soundEnabled ? '効果音 ON' : '効果音 OFF'}</span>
+              {soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              )}
+              <span>{soundEnabled ? '効果音ON' : '効果音OFF'}</span>
             </button>
           )}
         </div>

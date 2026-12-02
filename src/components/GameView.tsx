@@ -245,8 +245,11 @@ export const GameView: React.FC<GameViewProps> = ({
         {showRoleBanner && privateState && (
           <PlayerRoleDetailCard
             roleId={me?.alive ? privateState.apparentRole : privateState.trueRole}
+            faction={privateState.myFaction}
             player={me}
             impostorTeammates={privateState.impostorTeammates}
+            abilityUsesLeft={privateState.abilityUsesLeft}
+            bombedCount={privateState.bombedTargetIds?.length ?? 0}
             variant="panel"
           />
         )}
@@ -264,6 +267,7 @@ export const GameView: React.FC<GameViewProps> = ({
         {roomState.phase === 'ROLE_REVEAL' && privateState && (
           <PlayerRoleDetailCard
             roleId={privateState.apparentRole}
+            faction={privateState.myFaction}
             player={me}
             impostorTeammates={privateState.impostorTeammates}
             variant="reveal"
@@ -292,9 +296,14 @@ export const GameView: React.FC<GameViewProps> = ({
                 {roomState.winnerFaction === 'INNOCENT' && '無実陣営の勝利！'}
                 {roomState.winnerFaction === 'IMPOSTOR' && '人狼陣営の勝利！'}
                 {roomState.winnerFaction === 'JESTER' && '道化師（てるてる）の単独勝利！'}
-                {roomState.winnerFaction === 'NEUTRAL' && '連続殺人鬼の単独勝利！'}
+                {roomState.winnerFaction === 'NEUTRAL' && '中立キラーの単独勝利！'}
               </h2>
               <p className="text-sm text-slate-600">{roomState.winnerMessage}</p>
+              {roomState.survivorWinners && roomState.survivorWinners.length > 0 && (
+                <p className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-1.5 text-xs font-bold text-teal-900">
+                  サバイバー生存達成：{roomState.survivorWinners.join('、')}
+                </p>
+              )}
             </div>
 
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -310,6 +319,8 @@ export const GameView: React.FC<GameViewProps> = ({
                   {roomState.gameOverReveal.map((item) => {
                     const isInsane = item.trueRole === 'insane';
                     const roleMeta = FEIGN_ROLES[item.trueRole];
+                    const isCustomImpostor =
+                      item.faction === 'IMPOSTOR' && roleMeta.faction !== 'IMPOSTOR';
                     return (
                       <tr key={item.id}>
                         <td className="px-4 py-3 font-bold text-slate-900">
@@ -320,18 +331,25 @@ export const GameView: React.FC<GameViewProps> = ({
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2.5">
-                            <RoleMedallion roleId={item.trueRole} size="sm" />
+                            <RoleMedallion roleId={item.trueRole} faction={item.faction} size="sm" />
                             {isInsane ? (
                               <span className="font-bold" style={{ color: roleMeta.inkHex }}>
                                 おバカ（本人には「{FEIGN_ROLES[item.apparentRole].name}」に見えていた！）
                               </span>
                             ) : (
                               <div>
-                                <span className="font-bold" style={{ color: roleMeta.inkHex }}>
+                                <span
+                                  className="font-bold"
+                                  style={{ color: isCustomImpostor ? '#7F1D1D' : roleMeta.inkHex }}
+                                >
                                   {roleMeta.name}
                                 </span>
-                                <span className="text-xs text-slate-500 ml-1.5">
-                                  · {roleMeta.factionLabel}
+                                <span
+                                  className={`text-xs ml-1.5 ${
+                                    isCustomImpostor ? 'font-bold text-red-700' : 'text-slate-500'
+                                  }`}
+                                >
+                                  · {isCustomImpostor ? '人狼陣営' : roleMeta.factionLabel}
                                 </span>
                               </div>
                             )}

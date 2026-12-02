@@ -77,14 +77,21 @@ export function useVoiceChat({
 
   const me = roomState?.players.find((p) => p.id === myId) ?? null;
 
-  const autoMutedReason = (() => {
-    if (!voiceJoined || !roomState) return null;
-    if (roomState.phase === 'NIGHT_PHASE') return '夜フェーズのため自動ミュート中';
-    if (roomState.phase !== 'LOBBY' && roomState.phase !== 'GAME_OVER' && me && !me.alive) {
-      return '退場中のため自動ミュート中';
-    }
-    return null;
-  })();
+  const isEliminatedInMatch = Boolean(
+    voiceJoined &&
+      roomState &&
+      roomState.phase !== 'LOBBY' &&
+      roomState.phase !== 'ROLE_SETUP' &&
+      roomState.phase !== 'GAME_OVER' &&
+      me &&
+      !me.alive
+  );
+
+  const autoMutedReason = isEliminatedInMatch
+    ? me?.deathReason === 'EXILED'
+      ? '追放されたため自動ミュート中'
+      : '殺害されたため自動ミュート中'
+    : null;
 
   const effectiveMuted = Boolean(manualMuted || autoMutedReason);
   effectiveMutedRef.current = effectiveMuted;
@@ -392,11 +399,11 @@ export function useVoiceChat({
 
       const initialMuted = Boolean(
         roomState &&
-          (roomState.phase === 'NIGHT_PHASE' ||
-            (roomState.phase !== 'LOBBY' &&
-              roomState.phase !== 'GAME_OVER' &&
-              me &&
-              !me.alive))
+          roomState.phase !== 'LOBBY' &&
+          roomState.phase !== 'ROLE_SETUP' &&
+          roomState.phase !== 'GAME_OVER' &&
+          me &&
+          !me.alive
       );
 
       for (const track of stream.getAudioTracks()) {

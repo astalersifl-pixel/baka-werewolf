@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   BookOpen,
   Bot,
   Check,
@@ -16,16 +18,21 @@ import {
 } from 'lucide-react';
 import { VoiceChatController } from '../hooks/useVoiceChat';
 import {
+  DEFAULT_ROLE_FACTIONS,
   FEIGN_ROLES,
   HAT_OPTIONS,
+  isFlexibleFactionRole,
   PLAYER_COLORS,
+  ROLE_FACTION_SETTING_LABELS,
   ROLE_PRESETS,
 } from '../shared/feignRoles';
 import {
   ClientToServerEvent,
+  FlexibleFactionRoleId,
   HatId,
   PlayerColorId,
   PublicRoomState,
+  RoleFactionSetting,
   TrueRoleId,
 } from '../shared/feignTypes';
 import { FeignAvatar } from './FeignAvatar';
@@ -72,8 +79,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       roomState.players.filter((p) => p.id !== me.id).map((p) => p.color)
     );
     const counts = roomState.settings.roleCounts;
+    const roleFactions = roomState.settings.roleFactions ?? DEFAULT_ROLE_FACTIONS;
     const totalRoleSlots = (Object.values(counts) as number[]).reduce((sum, n) => sum + n, 0);
-    const killerTotal = (counts.killer ?? 0) + (counts.serial_killer ?? 0);
+    const killerTotal =
+      (counts.killer ?? 0) + (counts.serial_killer ?? 0) + (counts.bomber ?? 0);
 
     const updateRoleCount = (roleId: TrueRoleId, delta: number) => {
       if (!isHost) return;
@@ -87,6 +96,16 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       });
     };
 
+    const updateRoleFaction = (roleId: FlexibleFactionRoleId, faction: RoleFactionSetting) => {
+      if (!isHost) return;
+      onSendEvent({
+        type: 'lobby:update_settings',
+        settings: {
+          roleFactions: { ...roleFactions, [roleId]: faction },
+        },
+      });
+    };
+
     const applyPreset = (presetCounts: Record<TrueRoleId, number>) => {
       if (!isHost) return;
       onSendEvent({
@@ -95,13 +114,332 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       });
     };
 
+    if (roomState.phase === 'ROLE_SETUP') {
+      return (
+        <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
+          <section className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-6 sm:p-8 text-slate-900 shadow-2xl space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
+              <div>
+                <p className="text-xs font-bold text-emerald-800 font-mono-num">
+                  ステップ 2 / 2 · 部屋コード：{roomState.roomCode} · 参加 {roomState.players.length}人
+                </p>
+                <h1 className="mt-1 font-display text-2xl sm:text-3xl text-slate-900">
+                  役職の設定
+                </h1>
+                <p className="mt-1 text-xs text-slate-600">
+                  {isHost
+                    ? 'この村に入れる役職と人数を決めて、ゲームを開始してください。'
+                    : 'ホストが役職を設定しています。開始までお待ちください。'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={onOpenRules}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100 cursor-pointer min-h-[42px]"
+                >
+                  <BookOpen className="h-4 w-4" />
+                  <span>ルール確認</span>
+                </button>
+
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={() => onSendEvent({ type: 'lobby:back_to_lobby' })}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100 cursor-pointer min-h-[42px]"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    <span>時間・見た目設定に戻る</span>
+                  </button>
+                )}
+
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={() => onSendEvent({ type: 'game:start' })}
+                    disabled={roomState.players.length < 4 || killerTotal < 1}
+                    className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-red-500 disabled:opacity-45 cursor-pointer min-h-[44px]"
+                  >
+                    <Play className="h-4 w-4" />
+                    <span>ゲームスタート</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <VoiceChatBar
+              players={roomState.players}
+              myId={me.id}
+              voice={voice}
+              variant="lobby"
+            />
+
+            {/* Summary of Time & Voting Settings */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-700 font-medium">
+                <span>
+                  夜の行動：
+                  <strong className="font-mono-num text-slate-900">
+                    {roomState.settings.nightSeconds === 0
+                      ? '無制限'
+                      : `${roomState.settings.nightSeconds}秒`}
+                  </strong>
+                </span>
+                <span>
+                  昼の議論：
+                  <strong className="font-mono-num text-slate-900">
+                    {roomState.settings.discussionSeconds === 0
+                      ? '無制限'
+                      : `${roomState.settings.discussionSeconds}秒`}
+                  </strong>
+                </span>
+                <span>
+                  投票：
+                  <strong className="font-mono-num text-slate-900">
+                    {roomState.settings.votingSeconds === 0
+                      ? '無制限'
+                      : `${roomState.settings.votingSeconds}秒`}
+                  </strong>
+                </span>
+                <span>
+                  投票公開：
+                  <strong className="text-slate-900">
+                    {roomState.settings.anonymousVoting ? '匿名（非公開）' : '誰の票か公開'}
+                  </strong>
+                </span>
+              </div>
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={() => onSendEvent({ type: 'lobby:back_to_lobby' })}
+                  className="text-xs font-bold text-emerald-800 hover:underline cursor-pointer"
+                >
+                  時間やメンバーを変更する
+                </button>
+              )}
+            </div>
+
+            {/* Presets + Status */}
+            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    入れる役職と人数の設定
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {isHost
+                      ? 'プリセットを選ぶか、各役職の ＋／− で人数を調整してください。'
+                      : 'ホストが役職をカスタマイズ中です。'}
+                  </p>
+                </div>
+
+                {isHost && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {ROLE_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyPreset(preset.counts)}
+                        className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div
+                className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+                  killerTotal < 1
+                    ? 'border-red-300 bg-red-50 text-red-900'
+                    : totalRoleSlots === roomState.players.length
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    : 'border-amber-200 bg-amber-50 text-amber-950'
+                }`}
+              >
+                <span className="font-mono-num font-bold mr-2">
+                  設定枠 {totalRoleSlots} / 参加 {roomState.players.length}人
+                </span>
+                {killerTotal < 1
+                  ? '※「殺し屋」「連続殺人鬼」「ボマー」のいずれかを最低1枠入れてください。'
+                  : totalRoleSlots === roomState.players.length
+                  ? '参加人数とピッタリ一致！設定通りの役職が全員に配られます。'
+                  : totalRoleSlots > roomState.players.length
+                  ? '設定枠が多いため、この候補プールからランダムに抽選して配布されます。'
+                  : `不足している ${roomState.players.length - totalRoleSlots} 枠は、開始時に無実役職から自動補充されます。`}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {Object.values(FEIGN_ROLES).map((role) => {
+                  const qty = counts[role.id] ?? 0;
+                  const isFlex = isFlexibleFactionRole(role.id);
+                  const flexSetting: RoleFactionSetting | null = isFlexibleFactionRole(role.id)
+                    ? (roleFactions[role.id] ?? 'INNOCENT')
+                    : null;
+
+                  const cardSurface =
+                    flexSetting === 'IMPOSTOR'
+                      ? '#FEF2F2'
+                      : flexSetting === 'RANDOM'
+                      ? '#FAF5FF'
+                      : role.surfaceHex;
+                  const cardBorder =
+                    flexSetting === 'IMPOSTOR'
+                      ? '#FCA5A5'
+                      : flexSetting === 'RANDOM'
+                      ? '#D8B4FE'
+                      : role.borderHex;
+                  const factionTextColor =
+                    flexSetting === 'IMPOSTOR'
+                      ? '#7F1D1D'
+                      : flexSetting === 'RANDOM'
+                      ? '#6B21A8'
+                      : role.inkHex;
+                  const factionText =
+                    flexSetting === 'IMPOSTOR'
+                      ? '人狼陣営（設定）'
+                      : flexSetting === 'RANDOM'
+                      ? '無実 / 人狼 ランダム'
+                      : role.factionLabel;
+
+                  return (
+                    <div
+                      key={role.id}
+                      className={`flex flex-col justify-between gap-2.5 rounded-xl border p-3.5 transition-colors ${
+                        qty > 0 ? '' : 'border-slate-200 bg-slate-50 opacity-80'
+                      }`}
+                      style={
+                        qty > 0
+                          ? {
+                              backgroundColor: cardSurface,
+                              borderColor: cardBorder,
+                            }
+                          : undefined
+                      }
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <RoleMedallion
+                            roleId={role.id}
+                            faction={flexSetting === 'IMPOSTOR' ? 'IMPOSTOR' : undefined}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 truncate">{role.name}</p>
+                            <p
+                              className="text-[11px] font-bold truncate"
+                              style={{ color: qty > 0 ? factionTextColor : '#64748B' }}
+                            >
+                              {factionText}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={!isHost || qty <= 0}
+                            onClick={() => updateRoleCount(role.id, -1)}
+                            aria-label={`${role.name}を減らす`}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="w-5 text-center font-mono-num text-sm font-bold text-slate-900">
+                            {qty}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!isHost || qty >= 4}
+                            onClick={() => updateRoleCount(role.id, 1)}
+                            aria-label={`${role.name}を増やす`}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] leading-relaxed text-slate-600">{role.summary}</p>
+
+                      {isFlex && (
+                        <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2">
+                          <span className="text-[11px] font-bold text-slate-600">陣営</span>
+                          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 gap-0.5">
+                            {(['INNOCENT', 'IMPOSTOR', 'RANDOM'] as const).map((opt) => {
+                              const active = flexSetting === opt;
+                              const activeClass =
+                                opt === 'IMPOSTOR'
+                                  ? 'bg-red-600 text-white'
+                                  : opt === 'RANDOM'
+                                  ? 'bg-purple-600 text-white'
+                                  : 'bg-emerald-700 text-white';
+                              return (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  disabled={!isHost}
+                                  onClick={() =>
+                                    updateRoleFaction(role.id as FlexibleFactionRoleId, opt)
+                                  }
+                                  className={`rounded-md px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-default ${
+                                    active ? activeClass : 'text-slate-600 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {ROLE_FACTION_SETTING_LABELS[opt]}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              {isHost ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onSendEvent({ type: 'lobby:back_to_lobby' })}
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-slate-100 cursor-pointer min-h-[44px]"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    <span>時間・見た目設定に戻る</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendEvent({ type: 'game:start' })}
+                    disabled={roomState.players.length < 4 || killerTotal < 1}
+                    className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-6 py-3 text-sm font-bold text-white hover:bg-red-500 disabled:opacity-45 cursor-pointer min-h-[46px]"
+                  >
+                    <Play className="h-4 w-4" />
+                    <span>この役職でゲームスタート</span>
+                  </button>
+                </>
+              ) : (
+                <p className="w-full text-center text-sm font-bold text-slate-600 py-2">
+                  ホストが「ゲームスタート」を押すと始まります…
+                </p>
+              )}
+            </div>
+          </section>
+        </main>
+      );
+    }
+
     return (
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-8">
         <section className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-6 sm:p-8 text-slate-900 shadow-2xl">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
             <div>
               <p className="text-xs font-bold text-emerald-800 font-mono-num">
-                部屋コード：{roomState.roomCode} · {roomState.players.length}/10人
+                ステップ 1 / 2 · 部屋コード：{roomState.roomCode} · {roomState.players.length}/10人
               </p>
               <h1 className="mt-1 font-display text-2xl sm:text-3xl text-slate-900">
                 おバカ村のロビー
@@ -130,12 +468,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               {isHost && (
                 <button
                   type="button"
-                  onClick={() => onSendEvent({ type: 'game:start' })}
-                  disabled={roomState.players.length < 4 || killerTotal < 1}
+                  onClick={() => onSendEvent({ type: 'lobby:enter_role_setup' })}
+                  disabled={roomState.players.length < 4}
                   className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-red-500 disabled:opacity-45 cursor-pointer min-h-[44px]"
                 >
-                  <Play className="h-4 w-4" />
-                  <span>ゲームスタート</span>
+                  <span>役職設定へ進む</span>
+                  <ArrowRight className="h-4 w-4" />
                 </button>
               )}
             </div>
@@ -150,9 +488,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             />
           </div>
 
-          <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Left: Player Roster + Profile Customization */}
-            <div className="lg:col-span-5 space-y-5">
+          <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+            {/* Left: Player Roster */}
+            <div className="lg:col-span-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-slate-800">
                   参加メンバー（最低4人から開始可能）
@@ -218,10 +556,18 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   );
                 })}
               </div>
+            </div>
 
+            {/* Right: 1. Appearance -> 2. Night & Game Time Settings -> 3. Proceed to Role Setup */}
+            <div className="lg:col-span-7 space-y-5">
               {/* My Color & Hat Customization */}
-              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-                <p className="text-xs font-bold text-slate-700">あなたの見た目（色・帽子）</p>
+              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-slate-900">あなたの見た目（色・帽子）</p>
+                  <span className="text-xs font-bold text-slate-500">
+                    {PLAYER_COLORS[me.color].label}の家
+                  </span>
+                </div>
                 <div className="flex flex-wrap gap-2">
                   {(Object.keys(PLAYER_COLORS) as PlayerColorId[]).map((cId) => {
                     const taken = usedColors.has(cId);
@@ -270,123 +616,21 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   ))}
                 </div>
               </div>
-            </div>
 
-            {/* Right: Granular Role Pool Configurator + Timer Settings */}
-            <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div>
+              {/* Timers & Voting Rules (Right after Appearance) */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+                <div className="border-b border-slate-100 pb-3">
                   <h2 className="text-sm font-bold text-slate-900">
-                    入れる役職と人数の設定
+                    時間・投票ルールの設定
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {isHost
-                      ? 'どの役職を何人入れるか自由にカスタマイズできます。'
-                      : 'ホストが設定中です。開始までお待ちください。'}
+                      ? '夜の行動時間や議論時間を決めたあと、次の画面で役職を設定します。'
+                      : 'ホストが時間やルールを設定中です。'}
                   </p>
                 </div>
 
-                {isHost && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {ROLE_PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => applyPreset(preset.counts)}
-                        className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Status summary for total role slots vs player count */}
-              <div
-                className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
-                  killerTotal < 1
-                    ? 'border-red-300 bg-red-50 text-red-900'
-                    : totalRoleSlots === roomState.players.length
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                    : 'border-amber-200 bg-amber-50 text-amber-950'
-                }`}
-              >
-                <span className="font-mono-num font-bold mr-2">
-                  設定枠 {totalRoleSlots} / 参加 {roomState.players.length}人
-                </span>
-                {killerTotal < 1
-                  ? '※「殺し屋」または「連続殺人鬼」を最低1枠入れてください。'
-                  : totalRoleSlots === roomState.players.length
-                  ? '参加人数とピッタリ一致！設定通りの役職が全員に配られます。'
-                  : totalRoleSlots > roomState.players.length
-                  ? '設定枠が多いため、この候補プールからランダムに抽選して配布されます。'
-                  : `不足している ${roomState.players.length - totalRoleSlots} 枠は、開始時に無実役職から自動補充されます。`}
-              </div>
-
-              {/* Per-Role +/- grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {Object.values(FEIGN_ROLES).map((role) => {
-                  const qty = counts[role.id] ?? 0;
-                  return (
-                    <div
-                      key={role.id}
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2 transition-colors ${
-                        qty > 0 ? '' : 'border-slate-200 bg-slate-50 opacity-75'
-                      }`}
-                      style={
-                        qty > 0
-                          ? {
-                              backgroundColor: role.surfaceHex,
-                              borderColor: role.borderHex,
-                            }
-                          : undefined
-                      }
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                        <RoleMedallion roleId={role.id} size="sm" />
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 truncate">{role.name}</p>
-                          <p
-                            className="text-[11px] font-medium truncate"
-                            style={{ color: qty > 0 ? role.inkHex : '#64748B' }}
-                          >
-                            {role.factionLabel}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={!isHost || qty <= 0}
-                          onClick={() => updateRoleCount(role.id, -1)}
-                          aria-label={`${role.name}を減らす`}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <span className="w-5 text-center font-mono-num text-sm font-bold text-slate-900">
-                          {qty}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={!isHost || qty >= 4}
-                          onClick={() => updateRoleCount(role.id, 1)}
-                          aria-label={`${role.name}を増やす`}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Timers & Voting Rules */}
-              <div className="space-y-3 border-t border-slate-100 pt-3 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-slate-800">夜の行動時間</span>
                     <div className="flex flex-wrap gap-1">
@@ -509,6 +753,28 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 <p className="text-[11px] text-slate-500">
                   ※ 開始時の「役職の確認」は常に時間無制限です。行動や投票は同じ対象をもう一度クリックするとキャンセルできます。
                 </p>
+              </div>
+
+              {/* Next Step Action Card */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4">
+                <p className="text-xs text-slate-600">
+                  {roomState.players.length < 4
+                    ? `あと ${4 - roomState.players.length} 人参加する（またはAIボットを追加する）と役職設定へ進めます。`
+                    : isHost
+                    ? '時間設定が終わったら、別画面で入れる役職を設定してゲームを開始します。'
+                    : 'ホストが「役職設定へ進む」を押すと次の画面へ移動します。'}
+                </p>
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={() => onSendEvent({ type: 'lobby:enter_role_setup' })}
+                    disabled={roomState.players.length < 4}
+                    className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-red-500 disabled:opacity-45 cursor-pointer min-h-[44px] shrink-0"
+                  >
+                    <span>次へ：役職を設定する</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -680,7 +946,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </div>
           <div>
             <p className="font-bold text-amber-300">03. 推理メモ帳で整理</p>
-            <p className="mt-0.5 text-emerald-100/80">12種類の役職COをメモしながら投票で追放しよう。</p>
+            <p className="mt-0.5 text-emerald-100/80">
+              {Object.keys(FEIGN_ROLES).length}種類の役職COをメモしながら投票で追放しよう。
+            </p>
           </div>
         </div>
 
@@ -690,7 +958,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-300 transition-colors cursor-pointer shrink-0 min-h-[42px]"
         >
           <BookOpen className="h-4 w-4" />
-          <span>詳しいルール・全12役職を見る</span>
+          <span>詳しいルール・全{Object.keys(FEIGN_ROLES).length}役職を見る</span>
         </button>
       </section>
     </main>

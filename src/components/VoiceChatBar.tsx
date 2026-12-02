@@ -75,7 +75,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
                   ? voice.effectiveMuted
                     ? 'あなたのマイクはミュート中です'
                     : '通話に接続済み · マイクON'
-                  : '参加すると部屋内のプレイヤーと会話できます（夜・退場時は自動ミュート）'}
+                  : '参加すると部屋内のプレイヤーと会話できます（殺害・追放時は自動ミュート）'}
               </p>
             </div>
           </div>

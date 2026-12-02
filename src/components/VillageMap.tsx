@@ -28,12 +28,18 @@ export const VillageMap: React.FC<VillageMapProps> = ({
   const isVoting = phase === 'DAY_VOTING';
   const me = players.find((p) => p.id === myId);
   const myApparentRole = privateState ? FEIGN_ROLES[privateState.apparentRole] : null;
+  const usesExhausted =
+    privateState?.abilityUsesLeft !== undefined && privateState.abilityUsesLeft <= 0;
   const canActNight =
-    isNight && Boolean(me?.alive) && Boolean(myApparentRole?.canActAtNight);
+    isNight &&
+    Boolean(me?.alive) &&
+    Boolean(myApparentRole?.canActAtNight) &&
+    !usesExhausted;
 
   const teammateIds = new Set(
     (privateState?.impostorTeammates ?? []).map((t) => t.id)
   );
+  const bombedIds = new Set(privateState?.bombedTargetIds ?? []);
 
   // Arrange houses neatly around an oval village clearing (SVG coordinates 0..760 x 0..500)
   const cx = 380;
@@ -156,7 +162,11 @@ export const VillageMap: React.FC<VillageMapProps> = ({
           const canClickNight =
             canActNight &&
             p.alive &&
-            (myApparentRole?.canSelfTarget ? true : p.id !== myId);
+            (myApparentRole?.selfOnly
+              ? p.id === myId
+              : myApparentRole?.canSelfTarget
+              ? true
+              : p.id !== myId);
           const canClickVote = isVoting && Boolean(me?.alive) && p.alive && p.id !== myId;
           const clickable = canClickNight || canClickVote;
 
@@ -265,6 +275,22 @@ export const VillageMap: React.FC<VillageMapProps> = ({
                 </g>
               )}
 
+              {/* Bomber planted bomb badge */}
+              {bombedIds.has(p.id) && p.alive && (
+                <g transform="translate(24, -28)">
+                  <circle r="10" fill="#D97706" stroke="#FFFFFF" strokeWidth="2" />
+                  <text
+                    y="4"
+                    textAnchor="middle"
+                    fontSize="10"
+                    fontWeight="bold"
+                    fill="#FFFFFF"
+                  >
+                    爆
+                  </text>
+                </g>
+              )}
+
               {/* Acted / Voted checkmark */}
               {((isNight && p.hasActedNight) || (isVoting && p.hasVotedDay)) && p.alive && (
                 <g transform="translate(-26, -26)">
@@ -304,7 +330,19 @@ export const VillageMap: React.FC<VillageMapProps> = ({
               </text>
 
               {/* Revealed role on death */}
-              {!p.alive && p.revealedRoleOnDeath && (
+              {!p.alive && p.roleCleanedOnDeath && (
+                <text
+                  x="0"
+                  y="62"
+                  textAnchor="middle"
+                  fontSize="10"
+                  fontWeight="bold"
+                  fill="#94A3B8"
+                >
+                  正体不明
+                </text>
+              )}
+              {!p.alive && !p.roleCleanedOnDeath && p.revealedRoleOnDeath && (
                 <text
                   x="0"
                   y="62"
@@ -314,6 +352,10 @@ export const VillageMap: React.FC<VillageMapProps> = ({
                   fill="#FCA5A5"
                 >
                   {FEIGN_ROLES[p.revealedRoleOnDeath].shortLabel}
+                  {p.revealedFactionOnDeath === 'IMPOSTOR' &&
+                  FEIGN_ROLES[p.revealedRoleOnDeath].faction !== 'IMPOSTOR'
+                    ? '(狼)'
+                    : ''}
                 </text>
               )}
             </g>
@@ -346,6 +388,10 @@ export const VillageMap: React.FC<VillageMapProps> = ({
           <div className="text-xs sm:text-sm">
             {!me?.alive ? (
               <span className="text-slate-300">あなたは幽霊として村の夜を見守っています…</span>
+            ) : usesExhausted ? (
+              <span className="text-slate-300">
+                {myApparentRole?.name}：今夜の残り使用回数はありません（朝まで待機中）。
+              </span>
             ) : myApparentRole?.canActAtNight ? (
               <span className="font-medium text-amber-200">
                 {myApparentRole.name}：{myApparentRole.nightInstruction}（もう一度押すと取消）

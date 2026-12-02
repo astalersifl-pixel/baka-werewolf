@@ -3,6 +3,7 @@ export type Faction = 'INNOCENT' | 'IMPOSTOR' | 'NEUTRAL';
 export type TrueRoleId =
   | 'insane'
   | 'investigator'
+  | 'snitch'
   | 'lookout'
   | 'tracker'
   | 'doctor'
@@ -11,10 +12,24 @@ export type TrueRoleId =
   | 'bait'
   | 'killer'
   | 'framer'
+  | 'cleaner'
   | 'serial_killer'
+  | 'bomber'
+  | 'thief'
+  | 'survivor'
   | 'jester';
 
 export type ApparentRoleId = Exclude<TrueRoleId, 'insane'>;
+
+export type FlexibleFactionRoleId =
+  | 'snitch'
+  | 'police'
+  | 'trapper'
+  | 'lookout'
+  | 'investigator'
+  | 'tracker';
+
+export type RoleFactionSetting = 'INNOCENT' | 'IMPOSTOR' | 'RANDOM';
 
 export type PlayerColorId =
   | 'red'
@@ -32,6 +47,7 @@ export type HatId = 'none' | 'crown' | 'detective' | 'cat' | 'propeller' | 'glas
 
 export type GamePhase =
   | 'LOBBY'
+  | 'ROLE_SETUP'
   | 'ROLE_REVEAL'
   | 'NIGHT_PHASE'
   | 'MORNING_REPORT'
@@ -42,6 +58,7 @@ export type GamePhase =
 
 export interface RoomSettings {
   roleCounts: Record<TrueRoleId, number>;
+  roleFactions: Record<FlexibleFactionRoleId, RoleFactionSetting>;
   nightSeconds: number;
   discussionSeconds: number;
   votingSeconds: number;
@@ -60,6 +77,8 @@ export interface PublicPlayer {
   deathDay?: number;
   deathReason?: 'KILLED' | 'EXILED' | 'BAITED';
   revealedRoleOnDeath?: ApparentRoleId;
+  revealedFactionOnDeath?: Faction;
+  roleCleanedOnDeath?: boolean;
   hasActedNight?: boolean;
   hasVotedDay?: boolean;
   readyToSkip?: boolean;
@@ -95,10 +114,13 @@ export interface PrivatePlayerState {
   myId: string;
   apparentRole: ApparentRoleId;
   trueRole: TrueRoleId;
+  myFaction: Faction;
   impostorTeammates: Array<{ id: string; name: string }>;
   nightTargetId: string | null;
   myVoteTargetId: string | 'SKIP' | null;
   nightLogs: Array<{ day: number; text: string }>;
+  abilityUsesLeft?: number;
+  bombedTargetIds?: string[];
 }
 
 export interface GameOverRevealItem {
@@ -108,6 +130,7 @@ export interface GameOverRevealItem {
   hat: HatId;
   trueRole: TrueRoleId;
   apparentRole: ApparentRoleId;
+  faction: Faction;
   alive: boolean;
 }
 
@@ -125,6 +148,7 @@ export interface PublicRoomState {
   exiledPlayerId: string | null;
   winnerFaction: Faction | 'JESTER' | null;
   winnerMessage: string | null;
+  survivorWinners?: string[];
   gameOverReveal: GameOverRevealItem[] | null;
   aiError: string | null;
 }
@@ -144,6 +168,8 @@ export type ClientToServerEvent =
   | { type: 'lobby:update_settings'; settings: Partial<RoomSettings> }
   | { type: 'lobby:add_bot' }
   | { type: 'lobby:remove_bot'; botId: string }
+  | { type: 'lobby:enter_role_setup' }
+  | { type: 'lobby:back_to_lobby' }
   | { type: 'game:start' }
   | { type: 'game:ready_role_reveal' }
   | { type: 'game:force_next_phase' }
