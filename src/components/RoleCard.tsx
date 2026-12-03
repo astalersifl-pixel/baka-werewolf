@@ -1,69 +1,15 @@
 import React from 'react';
-import {
-  AlertTriangle,
-  Anchor,
-  Bomb,
-  Drama,
-  Eye,
-  Flame,
-  Footprints,
-  Hand,
-  HeartPulse,
-  HelpCircle,
-  Megaphone,
-  Search,
-  ShieldAlert,
-  ShieldCheck,
-  Skull,
-  Sparkles,
-  SprayCan,
-} from 'lucide-react';
 import { FEIGN_ROLES, PLAYER_COLORS, RoleIconId } from '../shared/feignRoles';
 import { Faction, PublicPlayer, TrueRoleId } from '../shared/feignTypes';
 import { FeignAvatar } from './FeignAvatar';
+import { RoleIllustration } from './RoleIllustration';
 
 export const RoleIcon: React.FC<{
   iconId: RoleIconId;
   className?: string;
-  color?: string;
-}> = ({ iconId, className = 'h-5 w-5', color }) => {
-  const props = { className, style: color ? { color } : undefined, 'aria-hidden': true as const };
-  switch (iconId) {
-    case 'dizzy':
-      return <HelpCircle {...props} />;
-    case 'search':
-      return <Search {...props} />;
-    case 'megaphone':
-      return <Megaphone {...props} />;
-    case 'eye':
-      return <Eye {...props} />;
-    case 'footprints':
-      return <Footprints {...props} />;
-    case 'heart-pulse':
-      return <HeartPulse {...props} />;
-    case 'shield-alert':
-      return <ShieldAlert {...props} />;
-    case 'triangle-alert':
-      return <AlertTriangle {...props} />;
-    case 'anchor':
-      return <Anchor {...props} />;
-    case 'skull':
-      return <Skull {...props} />;
-    case 'theater':
-      return <Drama {...props} />;
-    case 'spray-can':
-      return <SprayCan {...props} />;
-    case 'flame':
-      return <Flame {...props} />;
-    case 'bomb':
-      return <Bomb {...props} />;
-    case 'hand':
-      return <Hand {...props} />;
-    case 'shield-check':
-      return <ShieldCheck {...props} />;
-    case 'sparkles':
-      return <Sparkles {...props} />;
-  }
+  isImpostor?: boolean;
+}> = ({ iconId, className = 'h-7 w-7', isImpostor = false }) => {
+  return <RoleIllustration iconId={iconId} className={className} isImpostor={isImpostor} />;
 };
 
 export const RoleMedallion: React.FC<{
@@ -75,7 +21,6 @@ export const RoleMedallion: React.FC<{
   const isCustomImpostor = faction === 'IMPOSTOR' && role.faction !== 'IMPOSTOR';
   const surfaceHex = isCustomImpostor ? '#FEF2F2' : role.surfaceHex;
   const borderHex = isCustomImpostor ? '#FCA5A5' : role.borderHex;
-  const badgeColor = isCustomImpostor ? '#DC2626' : role.badgeColor;
   const dims =
     size === 'sm'
       ? 'h-8 w-8 rounded-lg'
@@ -83,17 +28,17 @@ export const RoleMedallion: React.FC<{
       ? 'h-16 w-16 rounded-2xl'
       : 'h-11 w-11 rounded-xl';
   const iconDims =
-    size === 'sm' ? 'h-4 w-4' : size === 'lg' ? 'h-8 w-8' : 'h-5 w-5';
+    size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-14 w-14' : 'h-10 w-10';
 
   return (
     <div
-      className={`relative flex shrink-0 items-center justify-center border shadow-xs ${dims}`}
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden border shadow-xs ${dims}`}
       style={{
         backgroundColor: surfaceHex,
         borderColor: borderHex,
       }}
     >
-      <RoleIcon iconId={role.iconId} className={iconDims} color={badgeColor} />
+      <RoleIllustration iconId={role.iconId} className={iconDims} isImpostor={isCustomImpostor} />
     </div>
   );
 };
@@ -155,13 +100,17 @@ export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
           <span>{role.canActAtNight ? '夜訪問あり' : 'パッシブ / 昼専用'}</span>
         </div>
 
-        <div className="p-6 text-center space-y-4">
+        <div className="p-5 text-center space-y-3.5">
           <div className="flex justify-center">
             <div
-              className="relative flex h-24 w-24 items-center justify-center rounded-2xl border-2 bg-white shadow-md"
+              className="relative flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl border-2 bg-white shadow-md"
               style={{ borderColor: borderHex }}
             >
-              <RoleIcon iconId={role.iconId} className="h-12 w-12" color={badgeColor} />
+              <RoleIllustration
+                iconId={role.iconId}
+                className="h-16 w-16"
+                isImpostor={isCustomImpostor}
+              />
             </div>
           </div>
 
