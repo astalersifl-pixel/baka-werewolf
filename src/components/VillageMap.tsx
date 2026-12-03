@@ -1,6 +1,11 @@
 import React from 'react';
 import { FEIGN_ROLES, PLAYER_COLORS } from '../shared/feignRoles';
-import { GamePhase, PrivatePlayerState, PublicPlayer } from '../shared/feignTypes';
+import {
+  GamePhase,
+  NightActionMode,
+  PrivatePlayerState,
+  PublicPlayer,
+} from '../shared/feignTypes';
 import { FeignAvatar } from './FeignAvatar';
 
 interface VillageMapProps {
@@ -10,7 +15,7 @@ interface VillageMapProps {
   privateState: PrivatePlayerState | null;
   selectedVoteId: string | 'SKIP' | null;
   speakingIds?: Set<string>;
-  onSelectNightTarget: (targetId: string | null) => void;
+  onSelectNightTarget: (targetId: string | null, mode?: NightActionMode) => void;
   onVoteTarget: (targetId: string | 'SKIP' | null) => void;
 }
 
@@ -30,11 +35,20 @@ export const VillageMap: React.FC<VillageMapProps> = ({
   const myApparentRole = privateState ? FEIGN_ROLES[privateState.apparentRole] : null;
   const usesExhausted =
     privateState?.abilityUsesLeft !== undefined && privateState.abilityUsesLeft <= 0;
+  const canSwitchKillMode = Boolean(
+    me?.alive &&
+      privateState &&
+      privateState.myFaction === 'IMPOSTOR' &&
+      privateState.trueRole !== 'killer'
+  );
+  const activeNightMode: NightActionMode =
+    privateState?.nightActionMode ??
+    (privateState?.trueRole === 'killer' ? 'KILL' : 'ABILITY');
+  const isKillMode = activeNightMode === 'KILL';
   const canActNight =
     isNight &&
     Boolean(me?.alive) &&
-    Boolean(myApparentRole?.canActAtNight) &&
-    !usesExhausted;
+    (canSwitchKillMode || (Boolean(myApparentRole?.canActAtNight) && !usesExhausted));
 
   const teammateIds = new Set(
     (privateState?.impostorTeammates ?? []).map((t) => t.id)
@@ -142,7 +156,7 @@ export const VillageMap: React.FC<VillageMapProps> = ({
             y1={positions[myIndex].y}
             x2={positions[targetIndex].x}
             y2={positions[targetIndex].y}
-            stroke="#FBBF24"
+            stroke={isKillMode ? '#EF4444' : '#FBBF24'}
             strokeWidth="4"
             strokeDasharray="8 6"
             strokeLinecap="round"
@@ -162,7 +176,9 @@ export const VillageMap: React.FC<VillageMapProps> = ({
           const canClickNight =
             canActNight &&
             p.alive &&
-            (myApparentRole?.selfOnly
+            (isKillMode
+              ? p.id !== myId
+              : myApparentRole?.selfOnly
               ? p.id === myId
               : myApparentRole?.canSelfTarget
               ? true
@@ -172,7 +188,7 @@ export const VillageMap: React.FC<VillageMapProps> = ({
 
           const handleClick = () => {
             if (canClickNight) {
-              onSelectNightTarget(isSelectedNight ? null : p.id);
+              onSelectNightTarget(isSelectedNight ? null : p.id, activeNightMode);
             } else if (canClickVote) {
               onVoteTarget(isSelectedVote ? null : p.id);
             }
@@ -194,11 +210,15 @@ export const VillageMap: React.FC<VillageMapProps> = ({
                   fill="none"
                   stroke={
                     isSelectedNight
-                      ? '#FBBF24'
+                      ? isKillMode
+                        ? '#EF4444'
+                        : '#FBBF24'
                       : isSelectedVote
                       ? '#EF4444'
                       : isNight
-                      ? 'rgba(251, 191, 36, 0.35)'
+                      ? isKillMode
+                        ? 'rgba(239, 68, 68, 0.38)'
+                        : 'rgba(251, 191, 36, 0.35)'
                       : 'rgba(255, 255, 255, 0.35)'
                   }
                   strokeWidth={isSelectedNight || isSelectedVote ? '4' : '2'}
@@ -384,33 +404,87 @@ export const VillageMap: React.FC<VillageMapProps> = ({
       )}
 
       {isNight && (
-        <div className="border-t border-white/15 bg-black/40 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-white">
-          <div className="text-xs sm:text-sm">
-            {!me?.alive ? (
-              <span className="text-slate-300">あなたは幽霊として村の夜を見守っています…</span>
-            ) : usesExhausted ? (
-              <span className="text-slate-300">
-                {myApparentRole?.name}：今夜の残り使用回数はありません（朝まで待機中）。
+        <div className="border-t border-white/15 bg-black/40 px-4 py-3 space-y-2.5 text-white">
+          {canSwitchKillMode && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-red-200">
+                今夜の行動タイプを選択：
               </span>
-            ) : myApparentRole?.canActAtNight ? (
-              <span className="font-medium text-amber-200">
-                {myApparentRole.name}：{myApparentRole.nightInstruction}（もう一度押すと取消）
-              </span>
-            ) : (
-              <span className="text-slate-300">
-                {myApparentRole?.name}：{myApparentRole?.nightInstruction}
-              </span>
+              <div className="inline-flex rounded-xl border border-white/20 bg-black/40 p-1 gap-1">
+                <button
+                  type="button"
+                  disabled={usesExhausted}
+                  onClick={() =>
+                    onSelectNightTarget(privateState?.nightTargetId ?? null, 'ABILITY')
+                  }
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 ${
+                    activeNightMode === 'ABILITY'
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'text-white/80 hover:bg-white/10'
+                  }`}
+                >
+                  役職の効果（{myApparentRole?.shortLabel}）
+                  {usesExhausted ? '・残0' : ''}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelectNightTarget(
+                      privateState?.nightTargetId === myId
+                        ? null
+                        : privateState?.nightTargetId ?? null,
+                      'KILL'
+                    )
+                  }
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                    activeNightMode === 'KILL'
+                      ? 'bg-red-600 text-white'
+                      : 'text-white/80 hover:bg-white/10'
+                  }`}
+                >
+                  相手を殺す（襲撃）
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs sm:text-sm">
+              {!me?.alive ? (
+                <span className="text-slate-300">あなたは幽霊として村の夜を見守っています…</span>
+              ) : usesExhausted && !canSwitchKillMode ? (
+                <span className="text-slate-300">
+                  {myApparentRole?.name}：今夜の残り使用回数はありません（朝まで待機中）。
+                </span>
+              ) : isKillMode ? (
+                <span className="font-medium text-red-200">
+                  {myApparentRole?.name}（襲撃モード）：今夜殺害したいプレイヤーの家をクリック（もう一度押すと取消）
+                </span>
+              ) : myApparentRole?.canActAtNight ? (
+                <span className="font-medium text-amber-200">
+                  {myApparentRole.name}：{myApparentRole.nightInstruction}（もう一度押すと取消）
+                </span>
+              ) : (
+                <span className="text-slate-300">
+                  {myApparentRole?.name}：{myApparentRole?.nightInstruction}
+                </span>
+              )}
+            </div>
+            {privateState?.nightTargetId && (
+              <button
+                type="button"
+                onClick={() => onSelectNightTarget(null, activeNightMode)}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                  isKillMode
+                    ? 'border-red-400/50 bg-red-500/20 text-red-200 hover:bg-red-500/30'
+                    : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                }`}
+              >
+                {isKillMode ? '襲撃先：' : '訪問先：'}
+                {players.find((p) => p.id === privateState.nightTargetId)?.name ?? ''}の家（取消）
+              </button>
             )}
           </div>
-          {privateState?.nightTargetId && (
-            <button
-              type="button"
-              onClick={() => onSelectNightTarget(null)}
-              className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
-            >
-              訪問先：{players.find((p) => p.id === privateState.nightTargetId)?.name ?? ''}の家（取消）
-            </button>
-          )}
         </div>
       )}
 

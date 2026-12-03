@@ -1,5 +1,6 @@
 import {
   ApparentRoleId,
+  FactionCounts,
   FlexibleFactionRoleId,
   HatId,
   PlayerColorId,
@@ -216,8 +217,8 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     shortLabel: '偽装屋',
     faction: 'IMPOSTOR',
     factionLabel: '人狼陣営',
-    summary: '夜に誰かの家へ偽の証拠を仕込み、調査員やスニッチに「人狼系」と誤認させる。',
-    nightInstruction: '偽の証拠を植え付けたい家をクリックしてください。',
+    summary: '夜に「偽の証拠を仕込む」か「相手を殺す（襲撃）」かを選んで行動できる！',
+    nightInstruction: '下のモード切替で「効果」か「殺害」を選び、対象の家をクリックしてください。',
     canActAtNight: true,
     badgeColor: '#EA580C',
     surfaceHex: '#FFF7ED',
@@ -232,8 +233,8 @@ export const FEIGN_ROLES: Record<TrueRoleId, RoleMeta> = {
     shortLabel: '掃除屋',
     faction: 'IMPOSTOR',
     factionLabel: '人狼陣営',
-    summary: '夜に指定した家が倒れたとき、現場を掃除して翌朝の「正体公開」を完全に隠す！',
-    nightInstruction: '今夜倒れそうなプレイヤーの家をクリックして掃除準備します。',
+    summary: '夜に「死体を掃除して正体を隠す」か「相手を殺す（襲撃）」かを選んで行動できる！',
+    nightInstruction: '下のモード切替で「効果」か「殺害」を選び、対象の家をクリックしてください。',
     canActAtNight: true,
     badgeColor: '#B91C1C',
     surfaceHex: '#FEF2F2',
@@ -418,6 +419,12 @@ export const ROLE_FACTION_SETTING_LABELS: Record<RoleFactionSetting, string> = {
   INNOCENT: '無実',
   IMPOSTOR: '人狼',
   RANDOM: 'ランダム',
+};
+
+export const DEFAULT_FACTION_COUNTS: FactionCounts = {
+  INNOCENT: 2,
+  IMPOSTOR: 1,
+  NEUTRAL: 1,
 };
 
 export const DEFAULT_ROLE_COUNTS: Record<TrueRoleId, number> = {

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { VoiceChatController } from '../hooks/useVoiceChat';
 import {
+  DEFAULT_FACTION_COUNTS,
   DEFAULT_ROLE_FACTIONS,
   FEIGN_ROLES,
   HAT_OPTIONS,
@@ -28,6 +29,7 @@ import {
 } from '../shared/feignRoles';
 import {
   ClientToServerEvent,
+  FactionCounts,
   FlexibleFactionRoleId,
   HatId,
   PlayerColorId,
@@ -80,9 +82,52 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     );
     const counts = roomState.settings.roleCounts;
     const roleFactions = roomState.settings.roleFactions ?? DEFAULT_ROLE_FACTIONS;
+    const factionCounts: FactionCounts = roomState.settings.factionCounts ?? DEFAULT_FACTION_COUNTS;
     const totalRoleSlots = (Object.values(counts) as number[]).reduce((sum, n) => sum + n, 0);
-    const killerTotal =
-      (counts.killer ?? 0) + (counts.serial_killer ?? 0) + (counts.bomber ?? 0);
+    const totalFactionSlots =
+      (factionCounts.INNOCENT ?? 0) +
+      (factionCounts.IMPOSTOR ?? 0) +
+      (factionCounts.NEUTRAL ?? 0);
+
+    const playerTotal = roomState.players.length;
+    const targetImp = Math.min(playerTotal, Math.max(0, factionCounts.IMPOSTOR ?? 0));
+    const targetNeu = Math.min(
+      playerTotal - targetImp,
+      Math.max(0, factionCounts.NEUTRAL ?? 0)
+    );
+    const targetInn = Math.max(0, playerTotal - targetImp - targetNeu);
+
+    const neutralKillerInPool =
+      (counts.serial_killer ?? 0) + (counts.bomber ?? 0) + (counts.thief ?? 0);
+    const hasNeutralPoolConfigured =
+      neutralKillerInPool + (counts.survivor ?? 0) + (counts.jester ?? 0) > 0;
+    const missingKillerSetup =
+      targetImp < 1 && (targetNeu < 1 || (hasNeutralPoolConfigured && neutralKillerInPool < 1));
+
+    const updateFactionCount = (key: keyof FactionCounts, delta: number) => {
+      if (!isHost) return;
+      const current = factionCounts[key] ?? 0;
+      const next = Math.max(0, Math.min(10, current + delta));
+      onSendEvent({
+        type: 'lobby:update_settings',
+        settings: {
+          factionCounts: { ...factionCounts, [key]: next },
+        },
+      });
+    };
+
+    const matchFactionToPlayers = () => {
+      if (!isHost) return;
+      const imp = Math.min(playerTotal, Math.max(0, factionCounts.IMPOSTOR ?? 0));
+      const neu = Math.min(playerTotal - imp, Math.max(0, factionCounts.NEUTRAL ?? 0));
+      const inn = Math.max(0, playerTotal - imp - neu);
+      onSendEvent({
+        type: 'lobby:update_settings',
+        settings: {
+          factionCounts: { INNOCENT: inn, IMPOSTOR: imp, NEUTRAL: neu },
+        },
+      });
+    };
 
     const updateRoleCount = (roleId: TrueRoleId, delta: number) => {
       if (!isHost) return;
@@ -158,7 +203,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onSendEvent({ type: 'game:start' })}
-                    disabled={roomState.players.length < 4 || killerTotal < 1}
+                    disabled={roomState.players.length < 4 || missingKillerSetup}
                     className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-red-500 disabled:opacity-45 cursor-pointer min-h-[44px]"
                   >
                     <Play className="h-4 w-4" />
@@ -175,7 +220,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               variant="lobby"
             />
 
-            {/* Summary of Time & Voting Settings */}
+            {/* Summary of Time, Voting & Faction Count Settings */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-700 font-medium">
                 <span>
@@ -206,6 +251,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   投票公開：
                   <strong className="text-slate-900">
                     {roomState.settings.anonymousVoting ? '匿名（非公開）' : '誰の票か公開'}
+                  </strong>
+                </span>
+                <span>
+                  陣営人数：
+                  <strong className="font-mono-num text-slate-900">
+                    無実{targetInn} / 人狼{targetImp} / 中立{targetNeu}
                   </strong>
                 </span>
               </div>
@@ -252,23 +303,19 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
               <div
                 className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
-                  killerTotal < 1
+                  missingKillerSetup
                     ? 'border-red-300 bg-red-50 text-red-900'
-                    : totalRoleSlots === roomState.players.length
+                    : totalFactionSlots === roomState.players.length
                     ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
                     : 'border-amber-200 bg-amber-50 text-amber-950'
                 }`}
               >
                 <span className="font-mono-num font-bold mr-2">
-                  設定枠 {totalRoleSlots} / 参加 {roomState.players.length}人
+                  配分目標：無実 {targetInn}人 · 人狼 {targetImp}人 · 中立 {targetNeu}人（候補枠 {totalRoleSlots}）
                 </span>
-                {killerTotal < 1
-                  ? '※「殺し屋」「連続殺人鬼」「ボマー」のいずれかを最低1枠入れてください。'
-                  : totalRoleSlots === roomState.players.length
-                  ? '参加人数とピッタリ一致！設定通りの役職が全員に配られます。'
-                  : totalRoleSlots > roomState.players.length
-                  ? '設定枠が多いため、この候補プールからランダムに抽選して配布されます。'
-                  : `不足している ${roomState.players.length - totalRoleSlots} 枠は、開始時に無実役職から自動補充されます。`}
+                {missingKillerSetup
+                  ? '※「人狼陣営」を1人以上にするか、中立陣営に「連続殺人鬼」「ボマー」「シーフ」を入れてください。'
+                  : 'この下の役職プールから各陣営の人数分がランダムに配られます（不足分は自動補充）。'}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -415,7 +462,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onSendEvent({ type: 'game:start' })}
-                    disabled={roomState.players.length < 4 || killerTotal < 1}
+                    disabled={roomState.players.length < 4 || missingKillerSetup}
                     className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-6 py-3 text-sm font-bold text-white hover:bg-red-500 disabled:opacity-45 cursor-pointer min-h-[46px]"
                   >
                     <Play className="h-4 w-4" />
@@ -748,6 +795,95 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                       </button>
                     </div>
                   </div>
+                </div>
+
+                {/* Faction Headcount Controls */}
+                <div className="border-t border-slate-100 pt-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">陣営ごとの人数設定</p>
+                      <p className="text-[11px] text-slate-500">
+                        <span className="font-mono-num font-bold text-slate-700">
+                          設定合計 {totalFactionSlots}人 / 参加 {playerTotal}人
+                        </span>
+                        {totalFactionSlots !== playerTotal && '（差額は無実陣営で自動調整）'}
+                      </p>
+                    </div>
+
+                    {isHost && totalFactionSlots !== playerTotal && (
+                      <button
+                        type="button"
+                        onClick={matchFactionToPlayers}
+                        className="rounded-lg border border-emerald-700/30 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 hover:bg-emerald-100 cursor-pointer"
+                      >
+                        参加人数（{playerTotal}人）に合わせる
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        {
+                          key: 'INNOCENT',
+                          label: '無実陣営',
+                          surface: 'border-emerald-200 bg-emerald-50/70',
+                          text: 'text-emerald-900',
+                        },
+                        {
+                          key: 'IMPOSTOR',
+                          label: '人狼陣営',
+                          surface: 'border-red-200 bg-red-50/70',
+                          text: 'text-red-900',
+                        },
+                        {
+                          key: 'NEUTRAL',
+                          label: '中立陣営',
+                          surface: 'border-purple-200 bg-purple-50/70',
+                          text: 'text-purple-900',
+                        },
+                      ] as const
+                    ).map((item) => {
+                      const val = factionCounts[item.key] ?? 0;
+                      return (
+                        <div
+                          key={item.key}
+                          className={`flex items-center justify-between rounded-xl border px-3 py-2 ${item.surface}`}
+                        >
+                          <span className={`text-xs font-bold ${item.text}`}>{item.label}</span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={!isHost || val <= 0}
+                              onClick={() => updateFactionCount(item.key, -1)}
+                              aria-label={`${item.label}を減らす`}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="w-6 text-center font-mono-num text-sm font-bold text-slate-900">
+                              {val}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!isHost || val >= 10}
+                              onClick={() => updateFactionCount(item.key, 1)}
+                              aria-label={`${item.label}を増やす`}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {(factionCounts.IMPOSTOR ?? 0) + (factionCounts.NEUTRAL ?? 0) < 1 && (
+                    <p className="text-[11px] font-bold text-red-700">
+                      ※ 人狼陣営または中立陣営を最低1人以上設定してください。
+                    </p>
+                  )}
                 </div>
 
                 <p className="text-[11px] text-slate-500">

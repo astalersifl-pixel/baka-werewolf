@@ -394,8 +394,8 @@ export const GameView: React.FC<GameViewProps> = ({
                 privateState={privateState}
                 selectedVoteId={selectedVoteId}
                 speakingIds={voice.speakingIds}
-                onSelectNightTarget={(targetId) =>
-                  onSendEvent({ type: 'game:night_action', targetId })
+                onSelectNightTarget={(targetId, mode) =>
+                  onSendEvent({ type: 'game:night_action', targetId, mode })
                 }
                 onVoteTarget={handleVote}
               />

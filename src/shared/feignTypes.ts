@@ -31,6 +31,14 @@ export type FlexibleFactionRoleId =
 
 export type RoleFactionSetting = 'INNOCENT' | 'IMPOSTOR' | 'RANDOM';
 
+export type NightActionMode = 'ABILITY' | 'KILL';
+
+export interface FactionCounts {
+  INNOCENT: number;
+  IMPOSTOR: number;
+  NEUTRAL: number;
+}
+
 export type PlayerColorId =
   | 'red'
   | 'blue'
@@ -59,6 +67,7 @@ export type GamePhase =
 export interface RoomSettings {
   roleCounts: Record<TrueRoleId, number>;
   roleFactions: Record<FlexibleFactionRoleId, RoleFactionSetting>;
+  factionCounts: FactionCounts;
   nightSeconds: number;
   discussionSeconds: number;
   votingSeconds: number;
@@ -117,6 +126,7 @@ export interface PrivatePlayerState {
   myFaction: Faction;
   impostorTeammates: Array<{ id: string; name: string }>;
   nightTargetId: string | null;
+  nightActionMode: NightActionMode;
   myVoteTargetId: string | 'SKIP' | null;
   nightLogs: Array<{ day: number; text: string }>;
   abilityUsesLeft?: number;
@@ -173,7 +183,7 @@ export type ClientToServerEvent =
   | { type: 'game:start' }
   | { type: 'game:ready_role_reveal' }
   | { type: 'game:force_next_phase' }
-  | { type: 'game:night_action'; targetId: string | null }
+  | { type: 'game:night_action'; targetId: string | null; mode?: NightActionMode }
   | { type: 'game:chat'; text: string }
   | { type: 'game:skip_discussion' }
   | { type: 'game:vote'; targetId: string | 'SKIP' | null }

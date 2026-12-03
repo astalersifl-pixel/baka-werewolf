@@ -178,7 +178,10 @@ export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
           >
             <p>{role.summary}</p>
             <p className="mt-2 text-xs font-bold" style={{ color: inkHex }}>
-              夜行動：{role.nightInstruction}
+              夜行動：
+              {isCustomImpostor
+                ? '夜に「役職の効果を使う」か「相手を殺す（襲撃）」かを選択できます。'
+                : role.nightInstruction}
             </p>
           </div>
 
@@ -292,7 +295,11 @@ export const PlayerRoleDetailCard: React.FC<PlayerRoleDetailCardProps> = ({
                 </span>
               )}
             </div>
-            <span className="text-slate-700">{role.nightInstruction}</span>
+            <span className="text-slate-700">
+              {isCustomImpostor
+                ? '「役職の効果」または「相手を殺す（襲撃）」をマップ下で切り替えられます。'
+                : role.nightInstruction}
+            </span>
           </div>
 
           {impostorTeammates.length > 0 && (

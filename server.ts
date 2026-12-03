@@ -12,6 +12,7 @@ import {
   GameOverRevealItem,
   GamePhase,
   HatId,
+  NightActionMode,
   PlayerColorId,
   PrivatePlayerState,
   PublicPlayer,
@@ -24,6 +25,7 @@ import {
 } from './src/shared/feignTypes';
 import {
   BOT_NAME_POOL,
+  DEFAULT_FACTION_COUNTS,
   DEFAULT_ROLE_COUNTS,
   DEFAULT_ROLE_FACTIONS,
   FEIGN_ROLES,
@@ -68,6 +70,7 @@ interface ServerPlayer {
   apparentRole: ApparentRoleId;
   faction: Faction;
   nightTargetId: string | null;
+  nightActionMode: NightActionMode;
   nightLogs: Array<{ day: number; text: string }>;
   abilityUsesLeft?: number;
   bombedPlayerIds: string[];
@@ -128,6 +131,7 @@ function defaultSettings(): RoomSettings {
   return {
     roleCounts: { ...DEFAULT_ROLE_COUNTS },
     roleFactions: { ...DEFAULT_ROLE_FACTIONS },
+    factionCounts: { ...DEFAULT_FACTION_COUNTS },
     nightSeconds: 30,
     discussionSeconds: 90,
     votingSeconds: 30,
@@ -135,10 +139,16 @@ function defaultSettings(): RoomSettings {
   };
 }
 
+function canPlayerActAtNight(p: ServerPlayer): boolean {
+  if (!p.alive) return false;
+  if (p.faction === 'IMPOSTOR') return true;
+  if (!FEIGN_ROLES[p.apparentRole].canActAtNight) return false;
+  if (p.abilityUsesLeft !== undefined && p.abilityUsesLeft <= 0) return false;
+  return true;
+}
+
 function isPlayerReadyAtNight(p: ServerPlayer): boolean {
-  if (!p.alive) return true;
-  if (!FEIGN_ROLES[p.apparentRole].canActAtNight) return true;
-  if (p.abilityUsesLeft !== undefined && p.abilityUsesLeft <= 0) return true;
+  if (!canPlayerActAtNight(p)) return true;
   return p.nightTargetId !== null;
 }
 
@@ -187,6 +197,7 @@ function buildPrivateState(room: Room, player: ServerPlayer): PrivatePlayerState
         : player.faction,
     impostorTeammates,
     nightTargetId: player.nightTargetId,
+    nightActionMode: player.nightActionMode,
     myVoteTargetId: player.voteTargetId,
     nightLogs: player.nightLogs,
     abilityUsesLeft: player.abilityUsesLeft,
@@ -268,26 +279,93 @@ function deleteRoom(room: Room) {
 function assignRoles(room: Room) {
   const count = room.players.length;
   const counts = room.settings.roleCounts;
+  const roleFactions = room.settings.roleFactions ?? DEFAULT_ROLE_FACTIONS;
+  const fc = room.settings.factionCounts ?? DEFAULT_FACTION_COUNTS;
 
-  const priorityKillers: Array<{ role: TrueRoleId; forceInnocent?: boolean }> = [];
-  const otherPool: Array<{ role: TrueRoleId; forceInnocent?: boolean }> = [];
+  const targetImpostors = Math.min(count, Math.max(0, Math.floor(fc.IMPOSTOR ?? 0)));
+  const targetNeutrals = Math.min(
+    count - targetImpostors,
+    Math.max(0, Math.floor(fc.NEUTRAL ?? 0))
+  );
+  const targetInnocents = count - targetImpostors - targetNeutrals;
+
+  const innocentPool: TrueRoleId[] = [];
+  const impostorPool: TrueRoleId[] = [];
+  const neutralPool: TrueRoleId[] = [];
+  const randomFlexPool: TrueRoleId[] = [];
 
   (Object.keys(counts) as TrueRoleId[]).forEach((roleId) => {
     const qty = Math.max(0, Math.min(5, Math.floor(counts[roleId] ?? 0)));
     for (let i = 0; i < qty; i++) {
-      if (
-        (roleId === 'killer' || roleId === 'serial_killer' || roleId === 'bomber') &&
-        priorityKillers.length === 0
-      ) {
-        priorityKillers.push({ role: roleId });
+      if (isFlexibleFactionRole(roleId)) {
+        const setting = roleFactions[roleId] ?? 'INNOCENT';
+        if (setting === 'IMPOSTOR') {
+          impostorPool.push(roleId);
+        } else if (setting === 'RANDOM') {
+          randomFlexPool.push(roleId);
+        } else {
+          innocentPool.push(roleId);
+        }
       } else {
-        otherPool.push({ role: roleId });
+        const baseFaction = FEIGN_ROLES[roleId].faction;
+        if (baseFaction === 'IMPOSTOR') impostorPool.push(roleId);
+        else if (baseFaction === 'NEUTRAL') neutralPool.push(roleId);
+        else innocentPool.push(roleId);
       }
     }
   });
 
-  const roles = [...priorityKillers, ...shuffle(otherPool)].slice(0, count);
+  // Coin-toss RANDOM roles between impostorPref and innocentPref
+  const impostorPref: TrueRoleId[] = [];
+  const innocentPref: TrueRoleId[] = [];
+  for (const r of shuffle(randomFlexPool)) {
+    if (Math.random() < 0.5) impostorPref.push(r);
+    else innocentPref.push(r);
+  }
 
+  // 1. Select Impostor roles up to targetImpostors
+  const impostorCandidates = shuffle([...impostorPool, ...impostorPref]);
+  const chosenImpostors: TrueRoleId[] = [];
+  for (const r of impostorCandidates) {
+    if (chosenImpostors.length < targetImpostors) chosenImpostors.push(r);
+  }
+  const leftoverInnocentPref: TrueRoleId[] = [];
+  for (const r of shuffle(innocentPref)) {
+    if (chosenImpostors.length < targetImpostors) {
+      chosenImpostors.push(r);
+    } else {
+      leftoverInnocentPref.push(r);
+    }
+  }
+  const fallbackImpostors: TrueRoleId[] = ['killer', 'framer', 'cleaner'];
+  let impFallbackIdx = 0;
+  while (chosenImpostors.length < targetImpostors) {
+    chosenImpostors.push(fallbackImpostors[impFallbackIdx % fallbackImpostors.length]);
+    impFallbackIdx++;
+  }
+
+  // 2. Select Neutral roles up to targetNeutrals
+  const neutralCandidates = shuffle(neutralPool);
+  const chosenNeutrals: TrueRoleId[] = [];
+  for (const r of neutralCandidates) {
+    if (chosenNeutrals.length < targetNeutrals) chosenNeutrals.push(r);
+  }
+  const fallbackNeutrals: TrueRoleId[] =
+    targetImpostors === 0
+      ? ['serial_killer', 'bomber', 'thief', 'jester', 'survivor']
+      : shuffle(['jester', 'serial_killer', 'survivor', 'bomber', 'thief']);
+  let neuFallbackIdx = 0;
+  while (chosenNeutrals.length < targetNeutrals) {
+    chosenNeutrals.push(fallbackNeutrals[neuFallbackIdx % fallbackNeutrals.length]);
+    neuFallbackIdx++;
+  }
+
+  // 3. Select Innocent roles up to targetInnocents
+  const innocentCandidates = shuffle([...innocentPool, ...leftoverInnocentPref]);
+  const chosenInnocents: TrueRoleId[] = [];
+  for (const r of innocentCandidates) {
+    if (chosenInnocents.length < targetInnocents) chosenInnocents.push(r);
+  }
   const fallbackInnocents: ApparentRoleId[] = shuffle([
     'investigator',
     'snitch',
@@ -298,18 +376,20 @@ function assignRoles(room: Room) {
     'trapper',
     'bait',
   ]);
-  let fallbackIdx = 0;
-  while (roles.length < count) {
-    roles.push({
-      role: fallbackInnocents[fallbackIdx % fallbackInnocents.length],
-      forceInnocent: true,
-    });
-    fallbackIdx++;
+  let innFallbackIdx = 0;
+  while (chosenInnocents.length < targetInnocents) {
+    chosenInnocents.push(fallbackInnocents[innFallbackIdx % fallbackInnocents.length]);
+    innFallbackIdx++;
   }
 
-  const dealt = shuffle(roles);
+  const dealt = shuffle([
+    ...chosenImpostors.map((role) => ({ role, faction: 'IMPOSTOR' as Faction })),
+    ...chosenNeutrals.map((role) => ({ role, faction: 'NEUTRAL' as Faction })),
+    ...chosenInnocents.map((role) => ({ role, faction: 'INNOCENT' as Faction })),
+  ]);
+
   const nonImpostorDisguises = INSANE_DISGUISE_POOL.filter(
-    (r) => !isFlexibleFactionRole(r) || room.settings.roleFactions[r] !== 'IMPOSTOR'
+    (r) => !isFlexibleFactionRole(r) || roleFactions[r] !== 'IMPOSTOR'
   );
   const disguisePool =
     nonImpostorDisguises.length > 0 ? nonImpostorDisguises : INSANE_DISGUISE_POOL;
@@ -322,27 +402,9 @@ function assignRoles(room: Room) {
         ? disguisePool[Math.floor(Math.random() * disguisePool.length)]
         : trueRole;
 
-    let faction: Faction;
-    if (trueRole === 'insane') {
-      faction = 'INNOCENT';
-    } else if (slot.forceInnocent) {
-      faction = 'INNOCENT';
-    } else if (isFlexibleFactionRole(trueRole)) {
-      const setting = room.settings.roleFactions[trueRole] ?? 'INNOCENT';
-      if (setting === 'IMPOSTOR') {
-        faction = 'IMPOSTOR';
-      } else if (setting === 'RANDOM') {
-        faction = Math.random() < 0.5 ? 'INNOCENT' : 'IMPOSTOR';
-      } else {
-        faction = 'INNOCENT';
-      }
-    } else {
-      faction = FEIGN_ROLES[trueRole].faction;
-    }
-
     p.trueRole = trueRole;
     p.apparentRole = apparentRole;
-    p.faction = faction;
+    p.faction = trueRole === 'insane' ? 'INNOCENT' : slot.faction;
     p.alive = true;
     p.deathDay = undefined;
     p.deathReason = undefined;
@@ -350,6 +412,7 @@ function assignRoles(room: Room) {
     p.revealedFactionOnDeath = undefined;
     p.roleCleanedOnDeath = false;
     p.nightTargetId = null;
+    p.nightActionMode = p.trueRole === 'killer' ? 'KILL' : 'ABILITY';
     p.nightLogs = [];
     p.abilityUsesLeft = FEIGN_ROLES[apparentRole].maxUses;
     p.bombedPlayerIds = [];
@@ -522,49 +585,62 @@ async function callGeminiWithModelFallback<T>(
 
 function pickRandomNightTargetForBot(
   bot: ServerPlayer,
-  aliveList: ServerPlayer[]
-): string | null {
+  aliveList: ServerPlayer[],
+  hasAliveKiller: boolean
+): { targetId: string | null; mode: NightActionMode } {
   const roleMeta = FEIGN_ROLES[bot.apparentRole];
-  if (roleMeta.selfOnly) {
-    return bot.abilityUsesLeft !== undefined && bot.abilityUsesLeft <= 0 ? null : bot.id;
+  const isFlexibleImpostor = bot.faction === 'IMPOSTOR' && bot.trueRole !== 'killer';
+
+  let mode: NightActionMode = bot.trueRole === 'killer' ? 'KILL' : 'ABILITY';
+  if (isFlexibleImpostor) {
+    if (bot.abilityUsesLeft !== undefined && bot.abilityUsesLeft <= 0) {
+      mode = 'KILL';
+    } else if (!hasAliveKiller) {
+      mode = Math.random() < 0.75 ? 'KILL' : 'ABILITY';
+    } else {
+      mode = Math.random() < 0.35 ? 'KILL' : 'ABILITY';
+    }
+  }
+
+  if (mode === 'ABILITY' && roleMeta.selfOnly) {
+    return {
+      targetId: bot.abilityUsesLeft !== undefined && bot.abilityUsesLeft <= 0 ? null : bot.id,
+      mode,
+    };
   }
   if (bot.trueRole === 'bomber') {
     const aliveBombed = bot.bombedPlayerIds.filter((id) => aliveList.some((p) => p.id === id));
     if (aliveBombed.length >= 2 || (aliveBombed.length >= 1 && aliveList.length <= 3)) {
-      return bot.id;
+      return { targetId: bot.id, mode: 'ABILITY' };
     }
     const unbombedTargets = aliveList.filter(
       (p) => p.id !== bot.id && !bot.bombedPlayerIds.includes(p.id)
     );
     const pool = unbombedTargets.length > 0 ? unbombedTargets : aliveList.filter((p) => p.id !== bot.id);
     const chosen = pool[Math.floor(Math.random() * pool.length)];
-    return chosen ? chosen.id : bot.id;
+    return { targetId: chosen ? chosen.id : bot.id, mode: 'ABILITY' };
   }
 
+  const allowSelf = mode === 'ABILITY' && Boolean(roleMeta.canSelfTarget);
   const candidates = aliveList.filter((p) => {
-    if (!roleMeta.canSelfTarget && p.id === bot.id) return false;
+    if (!allowSelf && p.id === bot.id) return false;
     if (bot.faction === 'IMPOSTOR' && p.faction === 'IMPOSTOR') {
       return false;
     }
     return true;
   });
   const chosen = candidates[Math.floor(Math.random() * candidates.length)];
-  return chosen ? chosen.id : null;
+  return { targetId: chosen ? chosen.id : null, mode };
 }
 
 async function runBotNightActions(room: Room) {
-  const bots = room.players.filter(
-    (p) =>
-      p.isBot &&
-      p.alive &&
-      FEIGN_ROLES[p.apparentRole].canActAtNight &&
-      (p.abilityUsesLeft === undefined || p.abilityUsesLeft > 0)
-  );
+  const bots = room.players.filter((p) => p.isBot && canPlayerActAtNight(p));
   if (bots.length === 0) return;
 
   const aliveList = room.players.filter((p) => p.alive);
+  const hasAliveKiller = aliveList.some((p) => p.trueRole === 'killer');
   const prompt = `ここは人狼ゲーム「Feign（おバカ人狼）」の ${room.day}日目の夜です。
-各AIボットが今夜どの家（targetId）を訪問するか決めてください。
+各AIボットが今夜どの家（targetId）を訪問するか、また殺し屋以外の人狼陣営は「役職の効果(ABILITY)」と「相手を殺す(KILL)」のどちらを行うか決めてください。
 【生存者】
 ${aliveList.map((p) => `- id:${p.id} / 名前:${p.name}`).join('\n')}
 【行動するボット一覧（各自の自認役職）】
@@ -578,18 +654,23 @@ ${bots
             .join(',')
         : '';
     return `- botId:${b.id} / 名前:${b.name} / 自認役職:${FEIGN_ROLES[b.apparentRole].name}${
-      b.faction === 'IMPOSTOR' ? ` / 陣営:人狼陣営（仲間:${teammates || 'なし'}）` : ''
+      b.faction === 'IMPOSTOR'
+        ? ` / 陣営:人狼陣営（仲間:${teammates || 'なし'}${
+            b.trueRole !== 'killer' ? '・KILLとABILITYを選択可能' : '・KILL専用'
+          }）`
+        : ''
     }`;
   })
   .join('\n')}
 
 ルール:
 - 殺し屋・人狼陣営のプレイヤーは、人狼仲間以外の生存者を狙うこと（仲間を妨害・襲撃しない）。
-- サバイバーは自分のidのみ選ぶこと。
-- 医者・罠師・ボマー（起爆したい時）以外の役職は自分以外の家を選ぶこと。`;
+- 殺し屋以外の人狼陣営（偽装屋・掃除屋・人狼側役職）は mode に "KILL"（殺害）または "ABILITY"（役職効果）を指定できる。
+- サバイバー（無実/中立）は自分のidのみ選ぶこと。
+- 医者・罠師（ABILITY時）・ボマー（起爆したい時）以外の役職は自分以外の家を選ぶこと。`;
 
   const result = await callGeminiWithModelFallback<{
-    actions?: Array<{ botId: string; targetId: string }>;
+    actions?: Array<{ botId: string; targetId: string; mode?: NightActionMode }>;
   }>(prompt, {
     type: Type.OBJECT,
     properties: {
@@ -600,6 +681,7 @@ ${bots
           properties: {
             botId: { type: Type.STRING },
             targetId: { type: Type.STRING },
+            mode: { type: Type.STRING },
           },
           required: ['botId', 'targetId'],
         },
@@ -610,22 +692,41 @@ ${bots
 
   if (room.phase !== 'NIGHT_PHASE') return;
 
-  const actionMap = new Map<string, string>();
+  const actionMap = new Map<string, { targetId: string; mode?: string }>();
   for (const a of result.data?.actions ?? []) {
-    actionMap.set(a.botId, a.targetId);
+    actionMap.set(a.botId, { targetId: a.targetId, mode: a.mode });
   }
 
   for (const bot of bots) {
     const roleMeta = FEIGN_ROLES[bot.apparentRole];
     const picked = actionMap.get(bot.id);
+    const isFlexImp = bot.faction === 'IMPOSTOR' && bot.trueRole !== 'killer';
+    let chosenMode: NightActionMode = bot.trueRole === 'killer' ? 'KILL' : 'ABILITY';
+    if (isFlexImp) {
+      if (bot.abilityUsesLeft !== undefined && bot.abilityUsesLeft <= 0) {
+        chosenMode = 'KILL';
+      } else if (picked?.mode === 'KILL' || picked?.mode === 'ABILITY') {
+        chosenMode = picked.mode;
+      }
+    }
+
+    const allowSelf = chosenMode === 'ABILITY' && Boolean(roleMeta.canSelfTarget);
     const validPicked = aliveList.find((c) => {
-      if (c.id !== picked) return false;
-      if (roleMeta.selfOnly && c.id !== bot.id) return false;
-      if (!roleMeta.canSelfTarget && c.id === bot.id) return false;
+      if (c.id !== picked?.targetId) return false;
+      if (chosenMode === 'ABILITY' && roleMeta.selfOnly && c.id !== bot.id) return false;
+      if (!allowSelf && c.id === bot.id) return false;
       if (bot.faction === 'IMPOSTOR' && c.faction === 'IMPOSTOR') return false;
       return true;
     });
-    bot.nightTargetId = validPicked ? validPicked.id : pickRandomNightTargetForBot(bot, aliveList);
+
+    if (validPicked) {
+      bot.nightActionMode = chosenMode;
+      bot.nightTargetId = validPicked.id;
+    } else {
+      const fb = pickRandomNightTargetForBot(bot, aliveList, hasAliveKiller);
+      bot.nightActionMode = fb.mode;
+      bot.nightTargetId = fb.targetId;
+    }
   }
 
   if (result.data) {
@@ -841,6 +942,17 @@ function enterPhase(room: Room, phase: GamePhase) {
     for (const p of room.players) {
       p.nightTargetId = null;
       p.readyToSkip = false;
+      if (p.trueRole === 'killer') {
+        p.nightActionMode = 'KILL';
+      } else if (
+        p.faction === 'IMPOSTOR' &&
+        p.abilityUsesLeft !== undefined &&
+        p.abilityUsesLeft <= 0
+      ) {
+        p.nightActionMode = 'KILL';
+      } else {
+        p.nightActionMode = 'ABILITY';
+      }
     }
     const ms = room.settings.nightSeconds > 0 ? room.settings.nightSeconds * 1000 : 0;
     room.phaseEndsAt = ms > 0 ? Date.now() + ms : 0;
@@ -918,12 +1030,7 @@ function enterPhase(room: Room, phase: GamePhase) {
 
 function maybeAdvanceNightEarly(room: Room) {
   if (room.phase !== 'NIGHT_PHASE') return;
-  const actingAlive = room.players.filter(
-    (p) =>
-      p.alive &&
-      FEIGN_ROLES[p.apparentRole].canActAtNight &&
-      (p.abilityUsesLeft === undefined || p.abilityUsesLeft > 0)
-  );
+  const actingAlive = room.players.filter((p) => canPlayerActAtNight(p));
   const ready = actingAlive.every((p) => isPlayerReadyAtNight(p));
   if (ready) {
     if (!room.earlyTimer) {
@@ -931,12 +1038,7 @@ function maybeAdvanceNightEarly(room: Room) {
       room.earlyTimer = setTimeout(() => {
         room.earlyTimer = null;
         if (room.phase !== 'NIGHT_PHASE') return;
-        const stillActing = room.players.filter(
-          (p) =>
-            p.alive &&
-            FEIGN_ROLES[p.apparentRole].canActAtNight &&
-            (p.abilityUsesLeft === undefined || p.abilityUsesLeft > 0)
-        );
+        const stillActing = room.players.filter((p) => canPlayerActAtNight(p));
         if (stillActing.every((p) => isPlayerReadyAtNight(p))) {
           resolveNight(room);
         }
@@ -981,28 +1083,36 @@ function resolveNight(room: Room) {
   const shieldedIds = new Set<string>();
   const trappedVisitors = new Map<string, string[]>(); // trapperId -> visitorNames
 
-  // 1. Real Police blocks
+  // 1. Real Police blocks (skip if Impostor Police chose KILL)
   for (const p of alive) {
-    if (p.trueRole === 'police' && p.nightTargetId) {
+    if (
+      p.trueRole === 'police' &&
+      (p.faction !== 'IMPOSTOR' || p.nightActionMode === 'ABILITY') &&
+      p.nightTargetId
+    ) {
       blockedIds.add(p.nightTargetId);
     }
   }
 
-  // 2. Real Trappers catch visitors to trapHouse (skip self-stay actions like Doctor self-heal / Survivor / Bomber detonate)
+  // 2. Real Trappers catch visitors to trapHouse (skip self-stay actions or Impostor Trapper in KILL mode)
   const trapHouseMap = new Map<string, ServerPlayer[]>(); // houseId -> trappers
   for (const p of alive) {
-    if (p.trueRole === 'trapper' && !blockedIds.has(p.id) && p.nightTargetId) {
+    if (
+      p.trueRole === 'trapper' &&
+      (p.faction !== 'IMPOSTOR' || p.nightActionMode === 'ABILITY') &&
+      !blockedIds.has(p.id) &&
+      p.nightTargetId
+    ) {
       const arr = trapHouseMap.get(p.nightTargetId) ?? [];
       arr.push(p);
       trapHouseMap.set(p.nightTargetId, arr);
     }
   }
   for (const visitor of alive) {
-    if (
-      !visitor.nightTargetId ||
-      visitor.trueRole === 'trapper' ||
-      visitor.nightTargetId === visitor.id
-    ) {
+    const isTrapping =
+      visitor.trueRole === 'trapper' &&
+      (visitor.faction !== 'IMPOSTOR' || visitor.nightActionMode === 'ABILITY');
+    if (!visitor.nightTargetId || isTrapping || visitor.nightTargetId === visitor.id) {
       continue;
     }
     const trappers = trapHouseMap.get(visitor.nightTargetId);
@@ -1016,16 +1126,26 @@ function resolveNight(room: Room) {
     }
   }
 
-  // 3. Real Framer frames target
+  // 3. Real Framer frames target (only in ABILITY mode)
   for (const p of alive) {
-    if (p.trueRole === 'framer' && !blockedIds.has(p.id) && p.nightTargetId) {
+    if (
+      p.trueRole === 'framer' &&
+      p.nightActionMode === 'ABILITY' &&
+      !blockedIds.has(p.id) &&
+      p.nightTargetId
+    ) {
       framedIds.add(p.nightTargetId);
     }
   }
 
-  // 4. Real Cleaner prepares to clean target
+  // 4. Real Cleaner prepares to clean target (only in ABILITY mode)
   for (const p of alive) {
-    if (p.trueRole === 'cleaner' && !blockedIds.has(p.id) && p.nightTargetId) {
+    if (
+      p.trueRole === 'cleaner' &&
+      p.nightActionMode === 'ABILITY' &&
+      !blockedIds.has(p.id) &&
+      p.nightTargetId
+    ) {
       cleanedIds.add(p.nightTargetId);
     }
   }
@@ -1072,11 +1192,11 @@ function resolveNight(room: Room) {
   };
 
   for (const attacker of alive) {
-    if (
-      (attacker.trueRole !== 'killer' && attacker.trueRole !== 'serial_killer') ||
-      blockedIds.has(attacker.id) ||
-      !attacker.nightTargetId
-    ) {
+    const isDirectKiller =
+      attacker.trueRole === 'killer' ||
+      attacker.trueRole === 'serial_killer' ||
+      (attacker.faction === 'IMPOSTOR' && attacker.nightActionMode === 'KILL');
+    if (!isDirectKiller || blockedIds.has(attacker.id) || !attacker.nightTargetId) {
       continue;
     }
 
@@ -1098,6 +1218,12 @@ function resolveNight(room: Room) {
 
     if (healedIds.has(victim.id) || shieldedIds.has(victim.id)) {
       morningNews.push('昨夜、誰かが襲撃されたが、治療または防弾ベストで一命を取り留めた！');
+      if (attacker.faction === 'IMPOSTOR' && attacker.trueRole !== 'killer') {
+        attacker.nightLogs.push({
+          day: room.day,
+          text: `${victim.name} を襲撃しましたが、治療または防弾ベストで防がれました。`,
+        });
+      }
       continue;
     }
 
@@ -1105,6 +1231,12 @@ function resolveNight(room: Room) {
       deadTonight.add(victim.id);
       victim.deathReason = 'KILLED';
       deathNewsMap.set(victim.id, formatVictimDeathLine(victim, `昨夜、${victim.name} が無残に倒れていた…`));
+    }
+    if (attacker.faction === 'IMPOSTOR' && attacker.trueRole !== 'killer') {
+      attacker.nightLogs.push({
+        day: room.day,
+        text: `襲撃を実行し、${victim.name} を排除しました！`,
+      });
     }
   }
 
@@ -1343,6 +1475,11 @@ function resolveNight(room: Room) {
       continue;
     }
 
+    // Skip role-ability logs if an Impostor chose KILL mode this night
+    if (p.faction === 'IMPOSTOR' && p.nightActionMode === 'KILL') {
+      continue;
+    }
+
     // REAL ROLE LOGS
     if (p.trueRole === 'investigator' && p.nightTargetId) {
       const target = room.players.find((t) => t.id === p.nightTargetId);
@@ -1381,6 +1518,14 @@ function resolveNight(room: Room) {
           text: deadTonight.has(target.id)
             ? `${target.name} の死体を綺麗に掃除し、正体を隠しました！`
             : `${target.name} の家を掃除しようと待機しましたが、倒れませんでした。`,
+        });
+      }
+    } else if (p.trueRole === 'framer' && p.nightTargetId) {
+      const target = room.players.find((t) => t.id === p.nightTargetId);
+      if (target) {
+        p.nightLogs.push({
+          day: room.day,
+          text: `${target.name} の家に偽の証拠を仕込みました。`,
         });
       }
     } else if (p.trueRole === 'lookout' && p.nightTargetId) {
@@ -1533,6 +1678,7 @@ wss.on('connection', (ws) => {
         apparentRole: 'investigator',
         faction: 'INNOCENT',
         nightTargetId: null,
+        nightActionMode: 'ABILITY',
         nightLogs: [],
         bombedPlayerIds: [],
         voteTargetId: null,
@@ -1675,6 +1821,7 @@ wss.on('connection', (ws) => {
         apparentRole: 'investigator',
         faction: 'INNOCENT',
         nightTargetId: null,
+        nightActionMode: 'ABILITY',
         nightLogs: [],
         bombedPlayerIds: [],
         voteTargetId: null,
@@ -1725,6 +1872,9 @@ wss.on('connection', (ws) => {
           roleFactions: event.settings.roleFactions
             ? { ...room.settings.roleFactions, ...event.settings.roleFactions }
             : room.settings.roleFactions,
+          factionCounts: event.settings.factionCounts
+            ? { ...room.settings.factionCounts, ...event.settings.factionCounts }
+            : room.settings.factionCounts,
         };
         broadcastRoom(room);
         break;
@@ -1759,6 +1909,7 @@ wss.on('connection', (ws) => {
           apparentRole: 'investigator',
           faction: 'INNOCENT',
           nightTargetId: null,
+          nightActionMode: 'ABILITY',
           nightLogs: [],
           bombedPlayerIds: [],
           voteTargetId: null,
@@ -1805,12 +1956,26 @@ wss.on('connection', (ws) => {
           sendError(ws, '最低4人必要です（「AIボットを追加」で人数を増やせます）。');
           return;
         }
-        const killerTotal =
-          (room.settings.roleCounts.killer ?? 0) +
+        const fc = room.settings.factionCounts ?? DEFAULT_FACTION_COUNTS;
+        const impTarget = Math.min(room.players.length, Math.max(0, Math.floor(fc.IMPOSTOR ?? 0)));
+        const neuTarget = Math.min(
+          room.players.length - impTarget,
+          Math.max(0, Math.floor(fc.NEUTRAL ?? 0))
+        );
+        const neutralKillerInPool =
           (room.settings.roleCounts.serial_killer ?? 0) +
-          (room.settings.roleCounts.bomber ?? 0);
-        if (killerTotal < 1) {
-          sendError(ws, '「殺し屋」「連続殺人鬼」「ボマー」のいずれかを最低1枠設定してください。');
+          (room.settings.roleCounts.bomber ?? 0) +
+          (room.settings.roleCounts.thief ?? 0);
+        const hasNeutralPoolConfigured =
+          neutralKillerInPool +
+            (room.settings.roleCounts.survivor ?? 0) +
+            (room.settings.roleCounts.jester ?? 0) >
+          0;
+        if (impTarget < 1 && (neuTarget < 1 || (hasNeutralPoolConfigured && neutralKillerInPool < 1))) {
+          sendError(
+            ws,
+            '「人狼陣営」を1人以上にするか、中立陣営に「連続殺人鬼」「ボマー」「シーフ」のいずれかを入れてください。'
+          );
           return;
         }
         for (const p of room.players) {
@@ -1861,16 +2026,45 @@ wss.on('connection', (ws) => {
       }
 
       case 'game:night_action': {
-        if (room.phase !== 'NIGHT_PHASE' || !actor.alive) return;
+        if (room.phase !== 'NIGHT_PHASE' || !canPlayerActAtNight(actor)) return;
         const roleMeta = FEIGN_ROLES[actor.apparentRole];
-        if (!roleMeta.canActAtNight) return;
-        if (actor.abilityUsesLeft !== undefined && actor.abilityUsesLeft <= 0) return;
+        const canSwitchMode = actor.faction === 'IMPOSTOR' && actor.trueRole !== 'killer';
+        let nextMode: NightActionMode = actor.nightActionMode;
+        if (canSwitchMode && (event.mode === 'KILL' || event.mode === 'ABILITY')) {
+          if (
+            event.mode === 'ABILITY' &&
+            actor.abilityUsesLeft !== undefined &&
+            actor.abilityUsesLeft <= 0
+          ) {
+            nextMode = 'KILL';
+          } else {
+            nextMode = event.mode;
+          }
+        } else if (actor.trueRole === 'killer') {
+          nextMode = 'KILL';
+        }
+        actor.nightActionMode = nextMode;
+
+        if (nextMode === 'ABILITY' && actor.abilityUsesLeft !== undefined && actor.abilityUsesLeft <= 0) {
+          actor.nightTargetId = null;
+          broadcastRoom(room);
+          return;
+        }
+
         if (event.targetId) {
           const validTarget = room.players.find((p) => p.id === event.targetId && p.alive);
           if (!validTarget) return;
-          if (roleMeta.selfOnly && validTarget.id !== actor.id) return;
-          if (!roleMeta.canSelfTarget && validTarget.id === actor.id) return;
-          actor.nightTargetId = validTarget.id;
+          if (nextMode === 'KILL') {
+            if (validTarget.id === actor.id) {
+              actor.nightTargetId = null;
+            } else {
+              actor.nightTargetId = validTarget.id;
+            }
+          } else {
+            if (roleMeta.selfOnly && validTarget.id !== actor.id) return;
+            if (!roleMeta.canSelfTarget && validTarget.id === actor.id) return;
+            actor.nightTargetId = validTarget.id;
+          }
         } else {
           actor.nightTargetId = null;
         }
@@ -1958,6 +2152,7 @@ wss.on('connection', (ws) => {
           p.roleCleanedOnDeath = false;
           p.faction = 'INNOCENT';
           p.nightTargetId = null;
+          p.nightActionMode = 'ABILITY';
           p.nightLogs = [];
           p.abilityUsesLeft = undefined;
           p.bombedPlayerIds = [];

@@ -148,8 +148,8 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                     昼の投票で自分が追放された瞬間に単独勝利！
                   </li>
                   <li>
-                    <strong className="text-slate-900">陣営カスタム（6役職）：</strong>{' '}
-                    スニッチ・警察・罠師・監視者・調査員・追跡者は、設定画面から「無実」「人狼」「ランダム」を切り替えられます。
+                    <strong className="text-slate-900">陣営人数・カスタム（6役職）：</strong>{' '}
+                    ロビーで無実・人狼・中立の人数を決められます。スニッチ・警察・罠師・監視者・調査員・追跡者は「無実」「人狼」「ランダム」を切り替え可能で、<strong>殺し屋以外の人狼陣営の役職は夜に「相手を殺す」か「役職の効果を使う」かを選べます</strong>。
                   </li>
                 </ul>
               </div>
